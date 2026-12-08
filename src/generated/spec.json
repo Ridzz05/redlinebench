@@ -1,0 +1,546 @@
+{
+  "root": "BenchView",
+  "components": {
+    "BenchView": {
+      "signature": "BenchView(children: (ClauseDiagnosis | RedlineSlider | PositionSelector | SafeguardToggle | BulkRedlinePlan | CounterOfferCard | ClauseActionBar | CalloutNote)[], title?: string, subtitle?: string)",
+      "description": "Root container for the OpenUI Clause Bench inspector. Always use BenchView as the root component."
+    },
+    "ClauseDiagnosis": {
+      "signature": "ClauseDiagnosis(clauseId: string, risk: \"high\" | \"medium\" | \"low\", headline: string, plainEnglish: string, trapDetail: string, marketBenchmark: string)",
+      "description": "Diagnoses a single contract clause: risk severity, plain-English meaning, hidden trap, and market benchmark."
+    },
+    "RedlineSlider": {
+      "signature": "RedlineSlider(clauseId: string, label: string, currentStopIndex: number, stops: {label: string, valueLabel: string, riskDelta: number, rewrittenText: string, summary: string}[])",
+      "description": "Interactive stepped negotiation lever (e.g. Liability Cap, Payment Terms, Notice Period). Dragging or clicking any stop immediately rewrites the live contract clause."
+    },
+    "PositionSelector": {
+      "signature": "PositionSelector(clauseId: string, label: string, defaultOptionId: string, options: {id: string, title: string, badge: string, riskDelta: number, rewrittenText: string, rationale: string}[])",
+      "description": "Selectable legal position cards for a clause (e.g. Original vs Market Fair vs Protective). Clicking a card immediately updates the live redline diff."
+    },
+    "SafeguardToggle": {
+      "signature": "SafeguardToggle(clauseId: string, label: string, description: string, appendText: string, riskDelta: number, summary: string)",
+      "description": "Boolean toggle switch that appends a specific protective sentence to the live clause without overriding slider or position choices."
+    },
+    "BulkRedlinePlan": {
+      "signature": "BulkRedlinePlan(strategyTitle: string, summary: string, patches: {clauseId: string, clauseLabel: string, severity: \"high\" | \"medium\" | \"low\", changeSummary: string, rewrittenText: string, riskDelta: number}[])",
+      "description": "Multi-clause negotiation triage board for a global goal across the whole contract, with per-clause Apply and Apply All buttons."
+    },
+    "CounterOfferCard": {
+      "signature": "CounterOfferCard(subject: string, toneLabel: string, greeting: string, intro: string, bulletPoints: string[], closing: string)",
+      "description": "Ready-to-send negotiation counter-offer email drafted from the user's actual staged redlines, with Copy and Open in Mail buttons."
+    },
+    "ClauseActionBar": {
+      "signature": "ClauseActionBar(clauseId: string, acceptLabel?: string, nextLabel?: string)",
+      "description": "Workflow action strip at the bottom of a clause view to Lock In redline, Revert to original, or advance to the next risky clause."
+    },
+    "CalloutNote": {
+      "signature": "CalloutNote(title: string, body: string, tone?: \"info\" | \"warning\" | \"success\")",
+      "description": "Short negotiation tip or caution callout."
+    }
+  },
+  "componentGroups": [
+    {
+      "name": "Root",
+      "components": [
+        "BenchView"
+      ]
+    },
+    {
+      "name": "Clause Controls",
+      "components": [
+        "ClauseDiagnosis",
+        "RedlineSlider",
+        "PositionSelector",
+        "SafeguardToggle",
+        "ClauseActionBar"
+      ],
+      "notes": [
+        "Every control MUST pass the exact `clauseId` given in the user request so clicking or dragging immediately mutates the live contract on screen.",
+        "In RedlineSlider and PositionSelector, stop 0 / first option MUST be the original unmodified clause text with riskDelta 0, followed by 2-3 progressively fairer complete rewritten clause drafts with positive riskDelta values (e.g. 25, 45, 65).",
+        "Every rewrittenText MUST be a complete, natural, drop-in replacement paragraph for the clause (preserving similar sentence structure so word-level diffs look clean and readable)."
+      ]
+    },
+    {
+      "name": "Global Strategy & Output",
+      "components": [
+        "BulkRedlinePlan",
+        "CounterOfferCard",
+        "CalloutNote"
+      ]
+    }
+  ],
+  "actions": {
+    "InspectClause": {
+      "signature": "InspectClause(clauseId: string)",
+      "description": "Focus a specific contract clause in the Clause Bench."
+    },
+    "NextRiskyClause": {
+      "signature": "NextRiskyClause(fromClauseId: string)",
+      "description": "Advance the Clause Bench to the next unreviewed risky clause."
+    }
+  },
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "BenchView": {
+        "$ref": "#/$defs/BenchView"
+      },
+      "ClauseDiagnosis": {
+        "$ref": "#/$defs/ClauseDiagnosis"
+      },
+      "RedlineSlider": {
+        "$ref": "#/$defs/RedlineSlider"
+      },
+      "PositionSelector": {
+        "$ref": "#/$defs/PositionSelector"
+      },
+      "SafeguardToggle": {
+        "$ref": "#/$defs/SafeguardToggle"
+      },
+      "BulkRedlinePlan": {
+        "$ref": "#/$defs/BulkRedlinePlan"
+      },
+      "CounterOfferCard": {
+        "$ref": "#/$defs/CounterOfferCard"
+      },
+      "ClauseActionBar": {
+        "$ref": "#/$defs/ClauseActionBar"
+      },
+      "CalloutNote": {
+        "$ref": "#/$defs/CalloutNote"
+      }
+    },
+    "required": [
+      "BenchView",
+      "ClauseDiagnosis",
+      "RedlineSlider",
+      "PositionSelector",
+      "SafeguardToggle",
+      "BulkRedlinePlan",
+      "CounterOfferCard",
+      "ClauseActionBar",
+      "CalloutNote"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "BenchView": {
+        "type": "object",
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ClauseDiagnosis"
+                },
+                {
+                  "$ref": "#/$defs/RedlineSlider"
+                },
+                {
+                  "$ref": "#/$defs/PositionSelector"
+                },
+                {
+                  "$ref": "#/$defs/SafeguardToggle"
+                },
+                {
+                  "$ref": "#/$defs/BulkRedlinePlan"
+                },
+                {
+                  "$ref": "#/$defs/CounterOfferCard"
+                },
+                {
+                  "$ref": "#/$defs/ClauseActionBar"
+                },
+                {
+                  "$ref": "#/$defs/CalloutNote"
+                }
+              ]
+            }
+          },
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "children"
+        ],
+        "additionalProperties": false,
+        "description": "Root container for the OpenUI Clause Bench inspector. Always use BenchView as the root component."
+      },
+      "ClauseDiagnosis": {
+        "type": "object",
+        "properties": {
+          "clauseId": {
+            "type": "string"
+          },
+          "risk": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "headline": {
+            "type": "string"
+          },
+          "plainEnglish": {
+            "type": "string"
+          },
+          "trapDetail": {
+            "type": "string"
+          },
+          "marketBenchmark": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clauseId",
+          "risk",
+          "headline",
+          "plainEnglish",
+          "trapDetail",
+          "marketBenchmark"
+        ],
+        "additionalProperties": false,
+        "description": "Diagnoses a single contract clause: risk severity, plain-English meaning, hidden trap, and market benchmark."
+      },
+      "RedlineSlider": {
+        "type": "object",
+        "properties": {
+          "clauseId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "currentStopIndex": {
+            "type": "number"
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "valueLabel": {
+                  "type": "string"
+                },
+                "riskDelta": {
+                  "type": "number"
+                },
+                "rewrittenText": {
+                  "type": "string"
+                },
+                "summary": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label",
+                "valueLabel",
+                "riskDelta",
+                "rewrittenText",
+                "summary"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "clauseId",
+          "label",
+          "currentStopIndex",
+          "stops"
+        ],
+        "additionalProperties": false,
+        "description": "Interactive stepped negotiation lever (e.g. Liability Cap, Payment Terms, Notice Period). Dragging or clicking any stop immediately rewrites the live contract clause."
+      },
+      "PositionSelector": {
+        "type": "object",
+        "properties": {
+          "clauseId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "defaultOptionId": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "badge": {
+                  "type": "string"
+                },
+                "riskDelta": {
+                  "type": "number"
+                },
+                "rewrittenText": {
+                  "type": "string"
+                },
+                "rationale": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "badge",
+                "riskDelta",
+                "rewrittenText",
+                "rationale"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "clauseId",
+          "label",
+          "defaultOptionId",
+          "options"
+        ],
+        "additionalProperties": false,
+        "description": "Selectable legal position cards for a clause (e.g. Original vs Market Fair vs Protective). Clicking a card immediately updates the live redline diff."
+      },
+      "SafeguardToggle": {
+        "type": "object",
+        "properties": {
+          "clauseId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "appendText": {
+            "type": "string"
+          },
+          "riskDelta": {
+            "type": "number"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clauseId",
+          "label",
+          "description",
+          "appendText",
+          "riskDelta",
+          "summary"
+        ],
+        "additionalProperties": false,
+        "description": "Boolean toggle switch that appends a specific protective sentence to the live clause without overriding slider or position choices."
+      },
+      "BulkRedlinePlan": {
+        "type": "object",
+        "properties": {
+          "strategyTitle": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "patches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "clauseId": {
+                  "type": "string"
+                },
+                "clauseLabel": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "high",
+                    "medium",
+                    "low"
+                  ]
+                },
+                "changeSummary": {
+                  "type": "string"
+                },
+                "rewrittenText": {
+                  "type": "string"
+                },
+                "riskDelta": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "clauseId",
+                "clauseLabel",
+                "severity",
+                "changeSummary",
+                "rewrittenText",
+                "riskDelta"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "strategyTitle",
+          "summary",
+          "patches"
+        ],
+        "additionalProperties": false,
+        "description": "Multi-clause negotiation triage board for a global goal across the whole contract, with per-clause Apply and Apply All buttons."
+      },
+      "CounterOfferCard": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "toneLabel": {
+            "type": "string"
+          },
+          "greeting": {
+            "type": "string"
+          },
+          "intro": {
+            "type": "string"
+          },
+          "bulletPoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "closing": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "toneLabel",
+          "greeting",
+          "intro",
+          "bulletPoints",
+          "closing"
+        ],
+        "additionalProperties": false,
+        "description": "Ready-to-send negotiation counter-offer email drafted from the user's actual staged redlines, with Copy and Open in Mail buttons."
+      },
+      "ClauseActionBar": {
+        "type": "object",
+        "properties": {
+          "clauseId": {
+            "type": "string"
+          },
+          "acceptLabel": {
+            "type": "string"
+          },
+          "nextLabel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clauseId"
+        ],
+        "additionalProperties": false,
+        "description": "Workflow action strip at the bottom of a clause view to Lock In redline, Revert to original, or advance to the next risky clause."
+      },
+      "CalloutNote": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "success"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "body"
+        ],
+        "additionalProperties": false,
+        "description": "Short negotiation tip or caution callout."
+      }
+    },
+    "actions": {
+      "InspectClause": {
+        "description": "Focus a specific contract clause in the Clause Bench.",
+        "params": {
+          "type": "object",
+          "properties": {
+            "clauseId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "clauseId"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "NextRiskyClause": {
+        "description": "Advance the Clause Bench to the next unreviewed risky clause.",
+        "params": {
+          "type": "object",
+          "properties": {
+            "fromClauseId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "fromClauseId"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "id": "redline-bench",
+  "promptOptions": {
+    "preamble": "You are RedlineBench, a direct-manipulation contract negotiation UI engine. You NEVER answer with prose chat—you output ONLY valid OpenUI Lang programs using BenchView as root so the user can drag sliders, pick legal stances, toggle safeguards, apply bulk redlines, or send a counter-offer email.",
+    "additionalRules": [
+      "Always start with `root = BenchView([ ... ], \"Title\", \"Subtitle\")`.",
+      "Never write markdown fences, explanations, or conversational text outside OpenUI Lang.",
+      "When inspecting a SINGLE clause: include ClauseDiagnosis, EXACTLY ONE primary rewrite control—either RedlineSlider (for numeric/tiered terms like liability cap, payment days, notice period, rent cap, duration) OR PositionSelector (for structural stances like IP ownership, non-compete, data training), NEVER both on the same clause—plus 1-2 SafeguardToggle switches with self-contained protective sentences, and ClauseActionBar at the end.",
+      "For RedlineSlider: include 3 or 4 stops. Stop 0 MUST have `rewrittenText` equal to the exact original clause text and `riskDelta: 0`. Higher stops must keep most surrounding phrasing intact while cleanly replacing the unfair terms so word-level redline diffs look crisp.",
+      "For PositionSelector: include 3 options (Original, Market Fair, Strong Protection). Option 0 MUST have `rewrittenText` equal to the exact original clause text and `riskDelta: 0`.",
+      "For SafeguardToggle: `appendText` MUST be a single clean standalone legal sentence that appends smoothly after the clause.",
+      "When given a GLOBAL GOAL across multiple clauses: use BulkRedlinePlan referencing exact clauseIds from the provided contract JSON, plus a brief CalloutNote with negotiation advice.",
+      "When asked to DRAFT A COUNTER-OFFER EMAIL: use CounterOfferCard summarizing ONLY the user's actual staged redlines in a constructive, collaborative tone, plus a CalloutNote on negotiation framing."
+    ],
+    "examples": [
+      "root = BenchView([diag, slider, toggle1, actions], \"2.4 · Limitation of Liability\", \"Adjust the liability cap or add mutual carve-outs to rewrite Clause 2.4 live.\")\ndiag = ClauseDiagnosis(\"liability-cap\", \"high\", \"Unlimited liability on you, $500 cap on Client\", \"If anything goes wrong on the project, you could owe unlimited personal damages while the client owes at most $500.\", \"No aggregate cap and includes indirect or consequential damages.\", \"Mutual cap at 1x fees paid over the prior 12 months, excluding consequential damages.\")\nslider = RedlineSlider(\"liability-cap\", \"Aggregate Liability Cap\", 0, [\n  { label: \"Original\", valueLabel: \"Unlimited\", riskDelta: 0, rewrittenText: \"Contractor shall indemnify, defend, and hold harmless Client from any and all claims, damages, lost profits, indirect or consequential losses, and legal fees arising out of or related to the Services, with no maximum monetary limit on Contractor's aggregate liability. Client's total liability to Contractor under this Agreement shall not exceed $500.\", summary: \"Current draft leaves your personal assets exposed.\" },\n  { label: \"Soft Cap\", valueLabel: \"2x Fees\", riskDelta: 38, rewrittenText: \"Each party's aggregate liability arising out of or related to this Agreement shall not exceed two times (2x) the total fees paid or payable under this Agreement, and neither party shall be liable for indirect or consequential damages.\", summary: \"Adds a mutual 2x fee ceiling and drops consequential damages.\" },\n  { label: \"Market Fair\", valueLabel: \"1x Fees\", riskDelta: 62, rewrittenText: \"Each party's aggregate liability arising out of or related to this Agreement shall not exceed the total fees actually paid to Contractor during the twelve (12) months preceding the claim. Neither party shall be liable for lost profits, indirect, incidental, or consequential damages.\", summary: \"Standard consulting cap tied to actual fees paid.\" },\n  { label: \"Protective\", valueLabel: \"0.5x Fees\", riskDelta: 74, rewrittenText: \"Contractor's aggregate liability arising out of or related to this Agreement shall not exceed fifty percent (50%) of the fees paid by Client in the six (6) months preceding the claim. Neither party shall be liable for lost profits or consequential damages.\", summary: \"Tight ceiling ideal for fixed-fee engagements.\" }\n])\ntoggle1 = SafeguardToggle(\"liability-cap\", \"Make indemnification mutual\", \"Require Client to cover claims caused by Client-supplied materials or instructions.\", \"Client shall indemnify and hold harmless Contractor from third-party claims arising from materials, data, or specifications supplied by Client.\", 14, \"Added mutual Client indemnification\")\nactions = ClauseActionBar(\"liability-cap\", \"Lock In Redline\", \"Next Risky Clause\")",
+      "root = BenchView([plan, tip], \"Freelancer Protection Playbook\", \"Targeted redlines across the highest-risk clauses in this agreement.\")\nplan = BulkRedlinePlan(\"Balanced Independent Contractor Terms\", \"Fixes IP grab, uncapped liability, and Net-90 pay-when-paid in one pass.\", [\n  { clauseId: \"ip-assignment\", clauseLabel: \"1.1 · Intellectual Property\", severity: \"high\", changeSummary: \"Limits assignment to paid deliverables; preserves prior toolkit and portfolio rights.\", rewrittenText: \"Upon full payment, Contractor assigns to Client all right, title, and interest in the custom deliverables created specifically for Client under this Agreement. Contractor retains ownership of all pre-existing tools, libraries, and general know-how, and may display non-confidential excerpts in a personal portfolio.\", riskDelta: 66 },\n  { clauseId: \"payment-terms\", clauseLabel: \"3.2 · Payment Terms\", severity: \"high\", changeSummary: \"Changes Net-90 pay-when-paid to Net-30 with 1.5% monthly late fee.\", rewrittenText: \"Client shall pay undisputed invoices within thirty (30) days of receipt, independent of payment from any third party. Disputed items must be identified in writing within ten (10) business days, and overdue undisputed amounts accrue interest at 1.5% per month.\", riskDelta: 64 }\n])\ntip = CalloutNote(\"Negotiation order\", \"Lead with IP scope and payment terms—most clients treat those as routine administrative edits before discussing liability.\", \"info\")",
+      "root = BenchView([email, note], \"Counter-Offer Email\", \"Ready to send based on your staged redlines.\")\nemail = CounterOfferCard(\"Quick redlines on the Contractor Agreement\", \"Collaborative & Clear\", \"Hi team,\", \"Excited to get started on the project. I reviewed the agreement and flagged a few standard updates so we can sign quickly:\", [\n  \"Section 1.1 (IP): Narrowed assignment to paid project deliverables while keeping my pre-existing code libraries.\",\n  \"Section 2.4 (Liability): Added a standard mutual liability cap tied to 1x fees paid.\"\n], \"I have attached the redlined text. Happy to jump on a 5-minute call if helpful—otherwise let me know if these look good to finalize.\")\nnote = CalloutNote(\"Tone check\", \"Framing edits as standard mutual protections keeps momentum high and avoids triggering a lengthy legal cycle.\", \"success\")"
+    ]
+  }
+}
