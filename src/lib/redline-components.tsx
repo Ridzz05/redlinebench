@@ -47,7 +47,7 @@ export const ClauseDiagnosis = defineComponent({
     trapDetail: z.string(),
     marketBenchmark: z.string(),
   }),
-  component: function ClauseDiagnosisComponent({ props }) {
+  component: function ClauseDiagnosisComponent({ props, bindSource }) {
     const clause = useContractStore((s) =>
       s.contract.clauses.find((c) => c.id === props.clauseId),
     );
@@ -60,9 +60,9 @@ export const ClauseDiagnosis = defineComponent({
         : 0;
 
     return (
-      <section className="rb-card rb-diagnosis">
+      <section {...bindSource?.()} className="rb-card rb-diagnosis">
         <div className="rb-diagnosis-top">
-          <span className={`rb-pill rb-pill--${liveRisk}`}>
+          <span {...bindSource?.("risk")} className={`rb-pill rb-pill--${liveRisk}`}>
             {liveRisk === "high"
               ? "High Risk"
               : liveRisk === "medium"
@@ -76,17 +76,25 @@ export const ClauseDiagnosis = defineComponent({
             </span>
           )}
         </div>
-        {props.headline && <h3 className="rb-card-heading">{props.headline}</h3>}
-        {props.plainEnglish && <p className="rb-body-text">{props.plainEnglish}</p>}
+        {props.headline && (
+          <h3 {...bindSource?.("headline")} className="rb-card-heading">
+            {props.headline}
+          </h3>
+        )}
+        {props.plainEnglish && (
+          <p {...bindSource?.("plainEnglish")} className="rb-body-text">
+            {props.plainEnglish}
+          </p>
+        )}
         <div className="rb-diagnosis-grid">
           {props.trapDetail && (
-            <div className="rb-meta-box rb-meta-box--trap">
+            <div {...bindSource?.("trapDetail")} className="rb-meta-box rb-meta-box--trap">
               <span className="rb-meta-label">What bites you</span>
               <p className="rb-meta-text">{props.trapDetail}</p>
             </div>
           )}
           {props.marketBenchmark && (
-            <div className="rb-meta-box rb-meta-box--market">
+            <div {...bindSource?.("marketBenchmark")} className="rb-meta-box rb-meta-box--market">
               <span className="rb-meta-label">Market standard</span>
               <p className="rb-meta-text">{props.marketBenchmark}</p>
             </div>
@@ -107,7 +115,7 @@ export const RedlineSlider = defineComponent({
     currentStopIndex: z.number(),
     stops: z.array(SliderStopSchema),
   }),
-  component: function RedlineSliderComponent({ props, statementId }) {
+  component: function RedlineSliderComponent({ props, statementId, bindSource }) {
     const isStreaming = useIsStreaming();
     const controlKey = statementId ?? props.label ?? "slider";
     const applySliderStop = useContractStore((s) => s.applySliderStop);
@@ -149,7 +157,7 @@ export const RedlineSlider = defineComponent({
 
     if (stops.length === 0) {
       return (
-        <section className="rb-card rb-control-loading">
+        <section {...bindSource?.()} className="rb-card rb-control-loading">
           <span className="rb-meta-label">{props.label || "Negotiation lever"}</span>
           <p className="rb-muted-text">Preparing options…</p>
         </section>
@@ -157,9 +165,9 @@ export const RedlineSlider = defineComponent({
     }
 
     return (
-      <section className="rb-card rb-slider-card">
+      <section {...bindSource?.()} className="rb-card rb-slider-card">
         <div className="rb-control-header">
-          <span className="rb-control-label">{props.label}</span>
+          <span {...bindSource?.("label")} className="rb-control-label">{props.label}</span>
           {activeStop && (
             <span className="rb-mono rb-slider-value">
               {activeStop.valueLabel}
@@ -224,7 +232,7 @@ export const PositionSelector = defineComponent({
     defaultOptionId: z.string(),
     options: z.array(PositionOptionSchema),
   }),
-  component: function PositionSelectorComponent({ props, statementId }) {
+  component: function PositionSelectorComponent({ props, statementId, bindSource }) {
     const controlKey = statementId ?? props.label ?? "position";
     const applyPositionChoice = useContractStore((s) => s.applyPositionChoice);
     const savedId = useContractStore(
@@ -242,9 +250,9 @@ export const PositionSelector = defineComponent({
     const activeId = savedId ?? props.defaultOptionId ?? options[0]?.id;
 
     return (
-      <section className="rb-card rb-positions-card">
+      <section {...bindSource?.()} className="rb-card rb-positions-card">
         <div className="rb-control-header">
-          <span className="rb-control-label">{props.label}</span>
+          <span {...bindSource?.("label")} className="rb-control-label">{props.label}</span>
           <span className="rb-hint-tag">Click to rewrite live</span>
         </div>
         <div className="rb-positions-list">
@@ -300,7 +308,7 @@ export const SafeguardToggle = defineComponent({
     riskDelta: z.number(),
     summary: z.string(),
   }),
-  component: function SafeguardToggleComponent({ props, statementId }) {
+  component: function SafeguardToggleComponent({ props, statementId, bindSource }) {
     const safeguardKey = statementId ?? props.label ?? "safeguard";
     const toggleSafeguard = useContractStore((s) => s.toggleSafeguard);
     const isEnabled = useContractStore((s) =>
@@ -310,10 +318,10 @@ export const SafeguardToggle = defineComponent({
     const ready = Boolean(props.appendText);
 
     return (
-      <section className={`rb-card rb-toggle-card ${isEnabled ? "is-on" : ""}`}>
+      <section {...bindSource?.()} className={`rb-card rb-toggle-card ${isEnabled ? "is-on" : ""}`}>
         <div className="rb-toggle-copy">
           <div className="rb-toggle-title-row">
-            <span className="rb-toggle-title">{props.label}</span>
+            <span {...bindSource?.("label")} className="rb-toggle-title">{props.label}</span>
             {typeof props.riskDelta === "number" && props.riskDelta > 0 && (
               <span className="rb-mono rb-delta-pos">+{props.riskDelta}</span>
             )}
@@ -355,7 +363,7 @@ export const BulkRedlinePlan = defineComponent({
     summary: z.string(),
     patches: z.array(BulkPatchSchema),
   }),
-  component: function BulkRedlinePlanComponent({ props }) {
+  component: function BulkRedlinePlanComponent({ props, bindSource }) {
     const applyBulkPatches = useContractStore((s) => s.applyBulkPatches);
     const selectClause = useContractStore((s) => s.selectClause);
     const clauses = useContractStore((s) => s.contract.clauses);
@@ -388,10 +396,12 @@ export const BulkRedlinePlan = defineComponent({
     };
 
     return (
-      <section className="rb-card rb-bulk-card">
+      <section {...bindSource?.()} className="rb-card rb-bulk-card">
         <div className="rb-bulk-header">
           <div>
-            <h3 className="rb-card-heading">{props.strategyTitle}</h3>
+            <h3 {...bindSource?.("strategyTitle")} className="rb-card-heading">
+              {props.strategyTitle}
+            </h3>
             {props.summary && <p className="rb-body-text">{props.summary}</p>}
           </div>
           <button
@@ -468,7 +478,7 @@ export const CounterOfferCard = defineComponent({
     bulletPoints: z.array(z.string()),
     closing: z.string(),
   }),
-  component: function CounterOfferCardComponent({ props }) {
+  component: function CounterOfferCardComponent({ props, bindSource }) {
     const [copied, setCopied] = useState(false);
 
     const bullets = Array.isArray(props.bulletPoints)
@@ -510,12 +520,12 @@ export const CounterOfferCard = defineComponent({
     )}`;
 
     return (
-      <section className="rb-card rb-email-card">
+      <section {...bindSource?.()} className="rb-card rb-email-card">
         <div className="rb-control-header">
           <span className="rb-control-label">Counter-Offer Email</span>
           {props.toneLabel && <span className="rb-mini-badge">{props.toneLabel}</span>}
         </div>
-        <div className="rb-email-subject">
+        <div {...bindSource?.("subject")} className="rb-email-subject">
           <span className="rb-meta-label">Subject</span>
           <strong>{props.subject}</strong>
         </div>
@@ -553,7 +563,7 @@ export const ClauseActionBar = defineComponent({
     acceptLabel: z.string().optional(),
     nextLabel: z.string().optional(),
   }),
-  component: function ClauseActionBarComponent({ props }) {
+  component: function ClauseActionBarComponent({ props, bindSource }) {
     const clause = useContractStore((s) =>
       s.contract.clauses.find((c) => c.id === props.clauseId),
     );
@@ -566,7 +576,7 @@ export const ClauseActionBar = defineComponent({
     const isAccepted = clause?.status === "accepted";
 
     return (
-      <div className="rb-action-bar">
+      <div {...bindSource?.()} className="rb-action-bar">
         <button
           type="button"
           className={`rb-btn ${isAccepted ? "rb-btn--applied" : "rb-btn--primary"}`}
@@ -612,12 +622,12 @@ export const CalloutNote = defineComponent({
     body: z.string(),
     tone: z.enum(["info", "warning", "success"]).optional(),
   }),
-  component: function CalloutNoteComponent({ props }) {
+  component: function CalloutNoteComponent({ props, bindSource }) {
     const tone = props.tone ?? "info";
     return (
-      <aside className={`rb-callout rb-callout--${tone}`}>
-        <strong className="rb-callout-title">{props.title}</strong>
-        <p className="rb-callout-body">{props.body}</p>
+      <aside {...bindSource?.()} className={`rb-callout rb-callout--${tone}`}>
+        <strong {...bindSource?.("title")} className="rb-callout-title">{props.title}</strong>
+        <p {...bindSource?.("body")} className="rb-callout-body">{props.body}</p>
       </aside>
     );
   },
@@ -643,13 +653,21 @@ export const BenchView = defineComponent({
     title: z.string().optional(),
     subtitle: z.string().optional(),
   }),
-  component: function BenchViewComponent({ props, renderNode }) {
+  component: function BenchViewComponent({ props, renderNode, bindSource }) {
     return (
-      <div className="rb-bench-view">
+      <div {...bindSource?.()} className="rb-bench-view">
         {(props.title || props.subtitle) && (
           <header className="rb-bench-intro">
-            {props.title && <h2 className="rb-bench-title">{props.title}</h2>}
-            {props.subtitle && <p className="rb-bench-subtitle">{props.subtitle}</p>}
+            {props.title && (
+              <h2 {...bindSource?.("title")} className="rb-bench-title">
+                {props.title}
+              </h2>
+            )}
+            {props.subtitle && (
+              <p {...bindSource?.("subtitle")} className="rb-bench-subtitle">
+                {props.subtitle}
+              </p>
+            )}
           </header>
         )}
         <div className="rb-bench-stack">{renderNode(props.children)}</div>

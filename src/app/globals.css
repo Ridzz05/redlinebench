@@ -692,12 +692,33 @@ a:focus-visible {
   padding: 18px 20px 28px;
 }
 
-.rb-lang-drawer {
+.rb-lang-box {
   margin-bottom: 14px;
-  padding: 12px 14px;
   border-radius: var(--radius-sm);
-  background: var(--bg-surface);
   border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.rb-lang-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 12px;
+  font-size: 11px;
+  color: var(--ink-secondary);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.rb-risk-text-high {
+  color: var(--risk-high-ink);
+  font-weight: 600;
+}
+
+.rb-lang-drawer {
+  padding: 12px 14px;
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--ink-secondary);

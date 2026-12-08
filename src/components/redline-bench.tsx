@@ -1,8 +1,14 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Renderer, type LibraryActionEvent } from "@openuidev/react-lang";
+import {
+  Renderer,
+  type LibraryActionEvent,
+  type ParseResult,
+} from "@openuidev/react-lang";
+import { ThemeProvider } from "@openuidev/react-ui";
 import { library } from "@/lib/library";
+import { redlineDarkTheme, redlineLightTheme } from "@/lib/theme";
 import {
   SAMPLE_CONTRACTS,
   computeBaseScore,
@@ -65,6 +71,7 @@ export default function RedlineBench() {
   const [showLangSource, setShowLangSource] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [scanningCustom, setScanningCustom] = useState(false);
+  const [parseMeta, setParseMeta] = useState<ParseResult["meta"] | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const lastRequestRef = useRef<(() => void) | null>(null);
@@ -516,9 +523,28 @@ export default function RedlineBench() {
         )}
 
         {showLangSource && (
-          <pre className="rb-lang-drawer rb-mono">
-            {benchResponse || "// Waiting for OpenUI Lang stream…"}
-          </pre>
+          <div className="rb-lang-box">
+            {parseMeta && (
+              <div className="rb-lang-meta rb-mono">
+                <span>{parseMeta.statementCount} statements</span>
+                <span>·</span>
+                <span
+                  className={
+                    parseMeta.errors.length === 0 ? "rb-delta-pos" : "rb-risk-text-high"
+                  }
+                >
+                  {parseMeta.errors.length} errors
+                </span>
+                <span>·</span>
+                <span>{parseMeta.unresolved.length} unresolved</span>
+                <span>·</span>
+                <span>{parseMeta.incomplete ? "streaming AST" : "valid AST"}</span>
+              </div>
+            )}
+            <pre className="rb-lang-drawer rb-mono">
+              {benchResponse || "// Waiting for OpenUI Lang stream…"}
+            </pre>
+          </div>
         )}
 
         {benchError ? (
@@ -545,6 +571,7 @@ export default function RedlineBench() {
             response={benchResponse}
             isStreaming={benchStreaming}
             onAction={handleRendererAction}
+            onParseResult={(result) => setParseMeta(result?.meta ?? null)}
             onError={(errors) => {
               if (process.env.NODE_ENV === "development" && errors.length > 0) {
                 console.warn("[RedlineBench OpenUI errors]", errors);
@@ -565,7 +592,12 @@ export default function RedlineBench() {
   );
 
   return (
-    <div className="rb-shell" data-theme={theme}>
+    <ThemeProvider
+      mode={theme}
+      lightTheme={redlineLightTheme}
+      darkTheme={redlineDarkTheme}
+    >
+      <div className="rb-shell" data-theme={theme}>
       <header className="rb-topbar">
         <div className="rb-topbar-left">
           <div className="rb-brand">
@@ -793,6 +825,7 @@ export default function RedlineBench() {
         onClose={() => setPasteOpen(false)}
         onSubmit={handleCustomContractSubmit}
       />
-    </div>
+      </div>
+    </ThemeProvider>
   );
 }
