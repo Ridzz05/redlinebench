@@ -2,11 +2,13 @@ import { create } from "zustand";
 import {
   SAMPLE_CONTRACTS,
   riskFromScore,
+  type ClauseStatus,
   type ContractDocument,
   type RiskLevel,
 } from "@/lib/contracts";
 
 export type ViewMode = "diff" | "clean" | "original";
+export type WorkspaceMode = "document" | "board";
 export type ThemeMode = "light" | "dark";
 
 interface SafeguardEntry {
@@ -15,7 +17,7 @@ interface SafeguardEntry {
   summary: string;
 }
 
-interface ClauseDraftState {
+export interface ClauseDraftState {
   /** Text chosen by a slider or position selector (falls back to originalText). */
   baseDraftText: string | null;
   baseDraftDelta: number;
@@ -27,6 +29,25 @@ interface ClauseDraftState {
   selectedPositions: Record<string, string>;
 }
 
+export interface ToastMessage {
+  id: number;
+  message: string;
+  canUndo: boolean;
+}
+
+interface UndoSnapshot {
+  contract: ContractDocument;
+  drafts: Record<string, ClauseDraftState>;
+}
+
+interface PersistedPayload {
+  drafts: Record<string, ClauseDraftState>;
+  statuses: Record<string, ClauseStatus>;
+  order: string[];
+}
+
+const STORAGE_PREFIX = "redlinebench:v1:";
+
 function emptyDraft(): ClauseDraftState {
   return {
     baseDraftText: null,
@@ -37,6 +58,21 @@ function emptyDraft(): ClauseDraftState {
   };
 }
 
+function cloneDrafts(
+  drafts: Record<string, ClauseDraftState>,
+): Record<string, ClauseDraftState> {
+  const out: Record<string, ClauseDraftState> = {};
+  for (const [k, d] of Object.entries(drafts)) {
+    out[k] = {
+      ...d,
+      safeguards: { ...d.safeguards },
+      sliderStops: { ...d.sliderStops },
+      selectedPositions: { ...d.selectedPositions },
+    };
+  }
+  return out;
+}
+
 function clampScore(value: number): number {
   return Math.max(5, Math.min(98, Math.round(value)));
 }
@@ -45,7 +81,12 @@ function materializeClause(
   originalText: string,
   baseScore: number,
   draft: ClauseDraftState,
-): { proposedText: string; currentScore: number; currentRisk: RiskLevel; changeSummary?: string } {
+): {
+  proposedText: string;
+  currentScore: number;
+  currentRisk: RiskLevel;
+  changeSummary?: string;
+} {
   const core = draft.baseDraftText ?? originalText;
   const extras = Object.values(draft.safeguards);
   const parts = [core.trim(), ...extras.map((e) => e.text.trim())].filter(Boolean);
@@ -71,12 +112,102 @@ function cloneContract(doc: ContractDocument): ContractDocument {
   };
 }
 
+function saveToStorage(contract: ContractDocument, drafts: Record<string, ClauseDraftState>) {
+  if (typeof window === "undefined") return;
+  try {
+    const statuses: Record<string, ClauseStatus> = {};
+    for (const c of contract.clauses) statuses[c.id] = c.status;
+    const payload: PersistedPayload = {
+      drafts,
+      statuses,
+      order: contract.clauses.map((c) => c.id),
+    };
+    window.localStorage.setItem(STORAGE_PREFIX + contract.id, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
+}
+
+function clearFromStorage(contractId: string) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(STORAGE_PREFIX + contractId);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadFromStorage(
+  doc: ContractDocument,
+): { contract: ContractDocument; drafts: Record<string, ClauseDraftState> } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_PREFIX + doc.id);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PersistedPayload;
+    if (!parsed || typeof parsed !== "object") return null;
+
+    const drafts = parsed.drafts ?? {};
+    const statuses = parsed.statuses ?? {};
+    const validStatuses = new Set<ClauseStatus>(["unreviewed", "redlined", "accepted"]);
+
+    const hydratedClauses = doc.clauses.map((clause) => {
+      const draft = drafts[clause.id];
+      const savedStatus = statuses[clause.id];
+      const status: ClauseStatus = validStatuses.has(savedStatus)
+        ? savedStatus
+        : clause.status;
+
+      if (!draft) {
+        return { ...clause, status };
+      }
+      const materialized = materializeClause(clause.originalText, clause.baseScore, draft);
+      return {
+        ...clause,
+        ...materialized,
+        status,
+      };
+    });
+
+    if (Array.isArray(parsed.order) && parsed.order.length === hydratedClauses.length) {
+      const byId = new Map(hydratedClauses.map((c) => [c.id, c]));
+      const ordered = parsed.order
+        .map((id) => byId.get(id))
+        .filter((c): c is NonNullable<typeof c> => Boolean(c));
+      if (ordered.length === hydratedClauses.length) {
+        return {
+          contract: { ...doc, clauses: ordered },
+          drafts,
+        };
+      }
+    }
+
+    return {
+      contract: { ...doc, clauses: hydratedClauses },
+      drafts,
+    };
+  } catch {
+    return null;
+  }
+}
+
+const STATUS_LABELS: Record<ClauseStatus, string> = {
+  unreviewed: "Needs Review",
+  redlined: "Redlined",
+  accepted: "Locked In",
+};
+
 export interface ContractStore {
   contract: ContractDocument;
   drafts: Record<string, ClauseDraftState>;
   selectedClauseId: string | null;
   viewMode: ViewMode;
+  workspaceMode: WorkspaceMode;
+  drawerOpen: boolean;
   theme: ThemeMode;
+
+  toast: ToastMessage | null;
+  undoSnapshot: UndoSnapshot | null;
 
   benchResponse: string;
   benchStreaming: boolean;
@@ -89,14 +220,25 @@ export interface ContractStore {
 
   selectSampleContract: (contractId: string) => void;
   loadCustomContract: (doc: ContractDocument) => void;
+  hydrateCurrentFromStorage: () => void;
   applyScanResults: (
     scans: Array<{ id: string; title?: string; risk: RiskLevel; score: number; trapSummary: string }>,
   ) => void;
 
   selectClause: (clauseId: string | null) => void;
   selectNextRiskyClause: () => string | null;
+  stepClause: (direction: -1 | 1) => string | null;
   setViewMode: (mode: ViewMode) => void;
+  setWorkspaceMode: (mode: WorkspaceMode) => void;
+  setDrawerOpen: (open: boolean) => void;
   toggleTheme: () => void;
+
+  moveClauseToStatus: (clauseId: string, targetStatus: ClauseStatus) => void;
+  reorderClause: (
+    sourceId: string,
+    targetId: string,
+    targetStatus?: ClauseStatus,
+  ) => void;
 
   applySliderStop: (params: {
     clauseId: string;
@@ -138,6 +280,9 @@ export interface ContractStore {
   revertClause: (clauseId: string) => void;
   revertAllClauses: () => void;
 
+  undoLastAction: () => void;
+  dismissToast: () => void;
+
   startBenchStream: (heading: string) => number;
   appendBenchChunk: (requestId: number, chunk: string) => void;
   finishBenchStream: (requestId: number, cacheKey?: string) => void;
@@ -146,19 +291,25 @@ export interface ContractStore {
 }
 
 const initialContract = cloneContract(SAMPLE_CONTRACTS[0]);
+let toastCounter = 0;
 
 export const useContractStore = create<ContractStore>((set, get) => ({
   contract: initialContract,
   drafts: {},
   selectedClauseId: initialContract.clauses[0]?.id ?? null,
   viewMode: "diff",
+  workspaceMode: "document",
+  drawerOpen: false,
   theme: "light",
+
+  toast: null,
+  undoSnapshot: null,
 
   benchResponse: "",
   benchStreaming: false,
   benchError: null,
   benchHeading: initialContract.clauses[0]
-    ? `${initialContract.clauses[0].number} · ${initialContract.clauses[0].title}`
+    ? `§${initialContract.clauses[0].number} · ${initialContract.clauses[0].title}`
     : "Clause Bench",
   benchCache: {},
   requestCounter: 0,
@@ -166,16 +317,22 @@ export const useContractStore = create<ContractStore>((set, get) => ({
   selectSampleContract: (contractId) => {
     const found = SAMPLE_CONTRACTS.find((c) => c.id === contractId);
     if (!found) return;
-    const next = cloneContract(found);
-    const first = next.clauses[0] ?? null;
+    const fresh = cloneContract(found);
+    const restored = loadFromStorage(fresh);
+    const nextContract = restored?.contract ?? fresh;
+    const nextDrafts = restored?.drafts ?? {};
+    const first = nextContract.clauses[0] ?? null;
     set((s) => ({
-      contract: next,
-      drafts: {},
+      contract: nextContract,
+      drafts: nextDrafts,
       selectedClauseId: first?.id ?? null,
+      drawerOpen: false,
+      toast: null,
+      undoSnapshot: null,
       benchResponse: "",
       benchStreaming: false,
       benchError: null,
-      benchHeading: first ? `${first.number} · ${first.title}` : next.title,
+      benchHeading: first ? `§${first.number} · ${first.title}` : nextContract.title,
       requestCounter: s.requestCounter + 1,
     }));
   },
@@ -187,12 +344,25 @@ export const useContractStore = create<ContractStore>((set, get) => ({
       contract: next,
       drafts: {},
       selectedClauseId: first?.id ?? null,
+      drawerOpen: false,
+      toast: null,
+      undoSnapshot: null,
       benchResponse: "",
       benchStreaming: false,
       benchError: null,
-      benchHeading: first ? `${first.number} · ${first.title}` : next.title,
+      benchHeading: first ? `§${first.number} · ${first.title}` : next.title,
       requestCounter: s.requestCounter + 1,
     }));
+  },
+
+  hydrateCurrentFromStorage: () => {
+    const current = get().contract;
+    const restored = loadFromStorage(current);
+    if (!restored) return;
+    set({
+      contract: restored.contract,
+      drafts: restored.drafts,
+    });
   },
 
   applyScanResults: (scans) => {
@@ -241,12 +411,104 @@ export const useContractStore = create<ContractStore>((set, get) => ({
     return null;
   },
 
+  stepClause: (direction) => {
+    const { contract, selectedClauseId } = get();
+    const clauses = contract.clauses;
+    if (clauses.length === 0) return null;
+    const currentIndex = clauses.findIndex((c) => c.id === selectedClauseId);
+    const base = currentIndex === -1 ? 0 : currentIndex;
+    const nextIndex = (base + direction + clauses.length) % clauses.length;
+    const next = clauses[nextIndex];
+    if (!next) return null;
+    set({ selectedClauseId: next.id });
+    return next.id;
+  },
+
   setViewMode: (viewMode) => set({ viewMode }),
+
+  setWorkspaceMode: (workspaceMode) =>
+    set({
+      workspaceMode,
+      drawerOpen: workspaceMode === "board" ? false : false,
+    }),
+
+  setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
 
   toggleTheme: () =>
     set((s) => ({
       theme: s.theme === "light" ? "dark" : "light",
     })),
+
+  moveClauseToStatus: (clauseId, targetStatus) => {
+    set((state) => {
+      const clause = state.contract.clauses.find((c) => c.id === clauseId);
+      if (!clause || clause.status === targetStatus) return state;
+
+      const undoSnapshot: UndoSnapshot = {
+        contract: cloneContract(state.contract),
+        drafts: cloneDrafts(state.drafts),
+      };
+
+      const nextContract: ContractDocument = {
+        ...state.contract,
+        clauses: state.contract.clauses.map((c) =>
+          c.id === clauseId ? { ...c, status: targetStatus } : c,
+        ),
+      };
+
+      saveToStorage(nextContract, state.drafts);
+
+      return {
+        contract: nextContract,
+        undoSnapshot,
+        toast: {
+          id: ++toastCounter,
+          message: `Moved §${clause.number} ${clause.title} to ${STATUS_LABELS[targetStatus]}`,
+          canUndo: true,
+        },
+      };
+    });
+  },
+
+  reorderClause: (sourceId, targetId, targetStatus) => {
+    set((state) => {
+      if (sourceId === targetId) return state;
+      const list = [...state.contract.clauses];
+      const fromIdx = list.findIndex((c) => c.id === sourceId);
+      const toIdx = list.findIndex((c) => c.id === targetId);
+      if (fromIdx === -1 || toIdx === -1) return state;
+
+      const undoSnapshot: UndoSnapshot = {
+        contract: cloneContract(state.contract),
+        drafts: cloneDrafts(state.drafts),
+      };
+
+      const [moved] = list.splice(fromIdx, 1);
+      const nextStatus = targetStatus ?? list[toIdx]?.status ?? moved.status;
+      const updated = { ...moved, status: nextStatus };
+      const insertAt = list.findIndex((c) => c.id === targetId);
+      list.splice(insertAt === -1 ? list.length : insertAt, 0, updated);
+
+      const nextContract: ContractDocument = {
+        ...state.contract,
+        clauses: list,
+      };
+      saveToStorage(nextContract, state.drafts);
+
+      const statusChanged = moved.status !== nextStatus;
+      return {
+        contract: nextContract,
+        undoSnapshot,
+        toast: statusChanged
+          ? {
+              id: ++toastCounter,
+              message: `Moved §${moved.number} to ${STATUS_LABELS[nextStatus]}`,
+              canUndo: true,
+            }
+          : state.toast,
+      };
+    });
+  },
 
   applySliderStop: ({ clauseId, controlKey, stopIndex, rewrittenText, riskDelta, summary }) => {
     set((state) => {
@@ -265,21 +527,25 @@ export const useContractStore = create<ContractStore>((set, get) => ({
 
       const materialized = materializeClause(clause.originalText, clause.baseScore, nextDraft);
       const changed = materialized.proposedText.trim() !== clause.originalText.trim();
+      const nextDrafts = { ...state.drafts, [clauseId]: nextDraft };
+      const nextContract: ContractDocument = {
+        ...state.contract,
+        clauses: state.contract.clauses.map((c) =>
+          c.id === clauseId
+            ? {
+                ...c,
+                ...materialized,
+                status: changed ? "redlined" : "unreviewed",
+              }
+            : c,
+        ),
+      };
+
+      saveToStorage(nextContract, nextDrafts);
 
       return {
-        drafts: { ...state.drafts, [clauseId]: nextDraft },
-        contract: {
-          ...state.contract,
-          clauses: state.contract.clauses.map((c) =>
-            c.id === clauseId
-              ? {
-                  ...c,
-                  ...materialized,
-                  status: changed ? "redlined" : "unreviewed",
-                }
-              : c,
-          ),
-        },
+        drafts: nextDrafts,
+        contract: nextContract,
       };
     });
   },
@@ -301,21 +567,25 @@ export const useContractStore = create<ContractStore>((set, get) => ({
 
       const materialized = materializeClause(clause.originalText, clause.baseScore, nextDraft);
       const changed = materialized.proposedText.trim() !== clause.originalText.trim();
+      const nextDrafts = { ...state.drafts, [clauseId]: nextDraft };
+      const nextContract: ContractDocument = {
+        ...state.contract,
+        clauses: state.contract.clauses.map((c) =>
+          c.id === clauseId
+            ? {
+                ...c,
+                ...materialized,
+                status: changed ? "redlined" : "unreviewed",
+              }
+            : c,
+        ),
+      };
+
+      saveToStorage(nextContract, nextDrafts);
 
       return {
-        drafts: { ...state.drafts, [clauseId]: nextDraft },
-        contract: {
-          ...state.contract,
-          clauses: state.contract.clauses.map((c) =>
-            c.id === clauseId
-              ? {
-                  ...c,
-                  ...materialized,
-                  status: changed ? "redlined" : "unreviewed",
-                }
-              : c,
-          ),
-        },
+        drafts: nextDrafts,
+        contract: nextContract,
       };
     });
   },
@@ -340,28 +610,36 @@ export const useContractStore = create<ContractStore>((set, get) => ({
 
       const materialized = materializeClause(clause.originalText, clause.baseScore, nextDraft);
       const changed = materialized.proposedText.trim() !== clause.originalText.trim();
+      const nextDrafts = { ...state.drafts, [clauseId]: nextDraft };
+      const nextContract: ContractDocument = {
+        ...state.contract,
+        clauses: state.contract.clauses.map((c) =>
+          c.id === clauseId
+            ? {
+                ...c,
+                ...materialized,
+                status: changed ? "redlined" : "unreviewed",
+              }
+            : c,
+        ),
+      };
+
+      saveToStorage(nextContract, nextDrafts);
 
       return {
-        drafts: { ...state.drafts, [clauseId]: nextDraft },
-        contract: {
-          ...state.contract,
-          clauses: state.contract.clauses.map((c) =>
-            c.id === clauseId
-              ? {
-                  ...c,
-                  ...materialized,
-                  status: changed ? "redlined" : "unreviewed",
-                }
-              : c,
-          ),
-        },
+        drafts: nextDrafts,
+        contract: nextContract,
       };
     });
   },
 
   applyBulkPatches: (patches) => {
     set((state) => {
-      const nextDrafts = { ...state.drafts };
+      const undoSnapshot: UndoSnapshot = {
+        contract: cloneContract(state.contract),
+        drafts: cloneDrafts(state.drafts),
+      };
+      const nextDrafts = cloneDrafts(state.drafts);
       const byId = new Map(patches.map((p) => [p.clauseId, p]));
 
       const nextClauses = state.contract.clauses.map((clause) => {
@@ -385,56 +663,105 @@ export const useContractStore = create<ContractStore>((set, get) => ({
         };
       });
 
+      const nextContract = {
+        ...state.contract,
+        clauses: nextClauses,
+      };
+      saveToStorage(nextContract, nextDrafts);
+
       return {
         drafts: nextDrafts,
-        contract: {
-          ...state.contract,
-          clauses: nextClauses,
+        contract: nextContract,
+        undoSnapshot,
+        toast: {
+          id: ++toastCounter,
+          message: `Applied ${patches.length} redline${patches.length === 1 ? "" : "s"} to draft`,
+          canUndo: true,
         },
       };
     });
   },
 
   acceptClause: (clauseId) => {
-    set((state) => ({
-      contract: {
+    set((state) => {
+      const clause = state.contract.clauses.find((c) => c.id === clauseId);
+      if (!clause) return state;
+
+      const undoSnapshot: UndoSnapshot = {
+        contract: cloneContract(state.contract),
+        drafts: cloneDrafts(state.drafts),
+      };
+
+      const nextContract: ContractDocument = {
         ...state.contract,
         clauses: state.contract.clauses.map((c) =>
           c.id === clauseId ? { ...c, status: "accepted" } : c,
         ),
-      },
-    }));
+      };
+      saveToStorage(nextContract, state.drafts);
+
+      return {
+        contract: nextContract,
+        undoSnapshot,
+        toast: {
+          id: ++toastCounter,
+          message: `Locked in §${clause.number} ${clause.title}`,
+          canUndo: true,
+        },
+      };
+    });
   },
 
   revertClause: (clauseId) => {
     set((state) => {
-      const nextDrafts = { ...state.drafts };
+      const clause = state.contract.clauses.find((c) => c.id === clauseId);
+      if (!clause) return state;
+
+      const undoSnapshot: UndoSnapshot = {
+        contract: cloneContract(state.contract),
+        drafts: cloneDrafts(state.drafts),
+      };
+
+      const nextDrafts = cloneDrafts(state.drafts);
       delete nextDrafts[clauseId];
+      const nextContract: ContractDocument = {
+        ...state.contract,
+        clauses: state.contract.clauses.map((c) =>
+          c.id === clauseId
+            ? {
+                ...c,
+                proposedText: c.originalText,
+                currentRisk: c.baseRisk,
+                currentScore: c.baseScore,
+                changeSummary: undefined,
+                status: "unreviewed",
+              }
+            : c,
+        ),
+      };
+      saveToStorage(nextContract, nextDrafts);
+
       return {
         drafts: nextDrafts,
-        contract: {
-          ...state.contract,
-          clauses: state.contract.clauses.map((c) =>
-            c.id === clauseId
-              ? {
-                  ...c,
-                  proposedText: c.originalText,
-                  currentRisk: c.baseRisk,
-                  currentScore: c.baseScore,
-                  changeSummary: undefined,
-                  status: "unreviewed",
-                }
-              : c,
-          ),
+        contract: nextContract,
+        undoSnapshot,
+        toast: {
+          id: ++toastCounter,
+          message: `Reverted §${clause.number} to original text`,
+          canUndo: true,
         },
       };
     });
   },
 
   revertAllClauses: () => {
-    set((state) => ({
-      drafts: {},
-      contract: {
+    set((state) => {
+      const undoSnapshot: UndoSnapshot = {
+        contract: cloneContract(state.contract),
+        drafts: cloneDrafts(state.drafts),
+      };
+
+      const nextContract: ContractDocument = {
         ...state.contract,
         clauses: state.contract.clauses.map((c) => ({
           ...c,
@@ -444,9 +771,41 @@ export const useContractStore = create<ContractStore>((set, get) => ({
           changeSummary: undefined,
           status: "unreviewed",
         })),
-      },
-    }));
+      };
+      clearFromStorage(state.contract.id);
+
+      return {
+        drafts: {},
+        contract: nextContract,
+        undoSnapshot,
+        toast: {
+          id: ++toastCounter,
+          message: "Reset all clauses to original draft",
+          canUndo: true,
+        },
+      };
+    });
   },
+
+  undoLastAction: () => {
+    set((state) => {
+      if (!state.undoSnapshot) return state;
+      const { contract, drafts } = state.undoSnapshot;
+      saveToStorage(contract, drafts);
+      return {
+        contract,
+        drafts,
+        undoSnapshot: null,
+        toast: {
+          id: ++toastCounter,
+          message: "Undid last change",
+          canUndo: false,
+        },
+      };
+    });
+  },
+
+  dismissToast: () => set({ toast: null }),
 
   startBenchStream: (heading) => {
     const nextId = get().requestCounter + 1;

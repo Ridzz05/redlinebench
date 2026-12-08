@@ -10,9 +10,11 @@ import {
   parseRawContract,
   riskFromScore,
 } from "@/lib/contracts";
+import { diffWords } from "@/lib/diff";
 import { DEFAULT_MODEL, MODEL_OPTIONS } from "@/lib/models";
-import { useContractStore } from "@/store/use-contract-store";
+import { useContractStore, type WorkspaceMode } from "@/store/use-contract-store";
 import { ContractSheet } from "@/components/contract-sheet";
+import { ClauseBoard } from "@/components/clause-board";
 import { PasteContractModal } from "@/components/paste-contract-modal";
 
 const GOAL_CHIPS_BY_CONTRACT: Record<string, string[]> = {
@@ -36,7 +38,10 @@ const GOAL_CHIPS_BY_CONTRACT: Record<string, string[]> = {
 export default function RedlineBench() {
   const contract = useContractStore((s) => s.contract);
   const selectedClauseId = useContractStore((s) => s.selectedClauseId);
+  const workspaceMode = useContractStore((s) => s.workspaceMode);
+  const drawerOpen = useContractStore((s) => s.drawerOpen);
   const theme = useContractStore((s) => s.theme);
+  const toast = useContractStore((s) => s.toast);
   const benchResponse = useContractStore((s) => s.benchResponse);
   const benchStreaming = useContractStore((s) => s.benchStreaming);
   const benchError = useContractStore((s) => s.benchError);
@@ -44,10 +49,16 @@ export default function RedlineBench() {
 
   const selectSampleContract = useContractStore((s) => s.selectSampleContract);
   const loadCustomContract = useContractStore((s) => s.loadCustomContract);
+  const hydrateCurrentFromStorage = useContractStore((s) => s.hydrateCurrentFromStorage);
   const applyScanResults = useContractStore((s) => s.applyScanResults);
   const selectClause = useContractStore((s) => s.selectClause);
   const selectNextRiskyClause = useContractStore((s) => s.selectNextRiskyClause);
+  const stepClause = useContractStore((s) => s.stepClause);
+  const setWorkspaceMode = useContractStore((s) => s.setWorkspaceMode);
+  const setDrawerOpen = useContractStore((s) => s.setDrawerOpen);
   const toggleTheme = useContractStore((s) => s.toggleTheme);
+  const undoLastAction = useContractStore((s) => s.undoLastAction);
+  const dismissToast = useContractStore((s) => s.dismissToast);
 
   const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL);
   const [goalInput, setGoalInput] = useState("");
@@ -68,6 +79,21 @@ export default function RedlineBench() {
     [contract.clauses],
   );
   const fairnessRisk = riskFromScore(fairnessScore);
+
+  const activeClauseIndex = useMemo(
+    () => contract.clauses.findIndex((c) => c.id === selectedClauseId),
+    [contract.clauses, selectedClauseId],
+  );
+  const activeClause =
+    activeClauseIndex >= 0 ? contract.clauses[activeClauseIndex] : null;
+
+  const activeDiffTokens = useMemo(() => {
+    if (!activeClause) return null;
+    if (activeClause.proposedText.trim() === activeClause.originalText.trim()) {
+      return null;
+    }
+    return diffWords(activeClause.originalText, activeClause.proposedText);
+  }, [activeClause]);
 
   const quickGoals = GOAL_CHIPS_BY_CONTRACT[contract.id] ?? [
     "Fix all high-risk traps",
@@ -167,14 +193,18 @@ export default function RedlineBench() {
   );
 
   const inspectClause = useCallback(
-    (clauseId: string, forceFresh = false) => {
-      const { contract: activeDoc } = useContractStore.getState();
-      const clause = activeDoc.clauses.find((c) => c.id === clauseId);
+    (clauseId: string, forceFresh = false, openDrawerIfBoard = false) => {
+      const state = useContractStore.getState();
+      const clause = state.contract.clauses.find((c) => c.id === clauseId);
       if (!clause) return;
 
       selectClause(clauseId);
+      if (openDrawerIfBoard && state.workspaceMode === "board") {
+        setDrawerOpen(true);
+      }
+
       const heading = `§${clause.number} · ${clause.title}`;
-      const cacheKey = `${activeDoc.id}:${clause.id}:${selectedModel}`;
+      const cacheKey = `${state.contract.id}:${clause.id}:${selectedModel}`;
 
       const run = (overrideFresh: boolean) =>
         void streamBench({
@@ -184,12 +214,12 @@ export default function RedlineBench() {
           payload: {
             mode: "clause",
             contractMeta: {
-              title: activeDoc.title,
-              category: activeDoc.category,
-              parties: activeDoc.parties,
-              jurisdiction: activeDoc.jurisdiction,
-              counterpartyRole: activeDoc.counterpartyRole,
-              yourRole: activeDoc.yourRole,
+              title: state.contract.title,
+              category: state.contract.category,
+              parties: state.contract.parties,
+              jurisdiction: state.contract.jurisdiction,
+              counterpartyRole: state.contract.counterpartyRole,
+              yourRole: state.contract.yourRole,
             },
             clause,
           },
@@ -198,14 +228,27 @@ export default function RedlineBench() {
       lastRequestRef.current = () => run(true);
       run(forceFresh);
     },
-    [selectClause, selectedModel, streamBench],
+    [selectClause, selectedModel, setDrawerOpen, streamBench],
+  );
+
+  const handleStepClause = useCallback(
+    (direction: -1 | 1) => {
+      const nextId = stepClause(direction);
+      if (nextId) {
+        inspectClause(nextId, false, true);
+      }
+    },
+    [inspectClause, stepClause],
   );
 
   const runGlobalGoal = useCallback(
     (goalText: string) => {
       const trimmed = goalText.trim();
       if (!trimmed) return;
-      const { contract: activeDoc } = useContractStore.getState();
+      const state = useContractStore.getState();
+      if (state.workspaceMode === "board") {
+        setDrawerOpen(true);
+      }
 
       const run = () =>
         void streamBench({
@@ -214,25 +257,29 @@ export default function RedlineBench() {
             mode: "goal",
             goal: trimmed,
             contractMeta: {
-              title: activeDoc.title,
-              category: activeDoc.category,
-              parties: activeDoc.parties,
-              jurisdiction: activeDoc.jurisdiction,
-              counterpartyRole: activeDoc.counterpartyRole,
-              yourRole: activeDoc.yourRole,
+              title: state.contract.title,
+              category: state.contract.category,
+              parties: state.contract.parties,
+              jurisdiction: state.contract.jurisdiction,
+              counterpartyRole: state.contract.counterpartyRole,
+              yourRole: state.contract.yourRole,
             },
-            clauses: activeDoc.clauses,
+            clauses: state.contract.clauses,
           },
         });
 
       lastRequestRef.current = run;
       run();
     },
-    [streamBench],
+    [setDrawerOpen, streamBench],
   );
 
   const draftCounterOffer = useCallback(() => {
-    const { contract: activeDoc } = useContractStore.getState();
+    const state = useContractStore.getState();
+    if (state.workspaceMode === "board") {
+      setDrawerOpen(true);
+    }
+
     const run = () =>
       void streamBench({
         heading: "Counter-Offer Email",
@@ -240,30 +287,54 @@ export default function RedlineBench() {
           mode: "counter_offer",
           tone: "Collaborative, concise, and practical",
           contractMeta: {
-            title: activeDoc.title,
-            category: activeDoc.category,
-            parties: activeDoc.parties,
-            jurisdiction: activeDoc.jurisdiction,
-            counterpartyRole: activeDoc.counterpartyRole,
-            yourRole: activeDoc.yourRole,
+            title: state.contract.title,
+            category: state.contract.category,
+            parties: state.contract.parties,
+            jurisdiction: state.contract.jurisdiction,
+            counterpartyRole: state.contract.counterpartyRole,
+            yourRole: state.contract.yourRole,
           },
-          clauses: activeDoc.clauses,
+          clauses: state.contract.clauses,
         },
       });
 
     lastRequestRef.current = run;
     run();
-  }, [streamBench]);
+  }, [setDrawerOpen, streamBench]);
 
-  // Auto-stream the #1 clause on initial page mount so judges immediately see live OpenUI controls.
+  // Restore saved drafts from localStorage and auto-stream #1 clause on initial mount.
   useEffect(() => {
     if (initialBootRef.current) return;
     initialBootRef.current = true;
+    hydrateCurrentFromStorage();
     const firstId = useContractStore.getState().contract.clauses[0]?.id;
     if (firstId) {
       inspectClause(firstId);
     }
-  }, [inspectClause]);
+  }, [hydrateCurrentFromStorage, inspectClause]);
+
+  // Auto-dismiss status toast after 6 seconds.
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => dismissToast(), 6000);
+    return () => window.clearTimeout(timer);
+  }, [toast, dismissToast]);
+
+  // Keyboard shortcuts: Escape closes Board drawer; Alt+ArrowLeft / Alt+ArrowRight slides cards.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && drawerOpen && !pasteOpen) {
+        setDrawerOpen(false);
+        return;
+      }
+      if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        handleStepClause(e.key === "ArrowLeft" ? -1 : 1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen, pasteOpen, setDrawerOpen, handleStepClause]);
 
   const handleContractSwitch = (nextId: string) => {
     selectSampleContract(nextId);
@@ -317,7 +388,7 @@ export default function RedlineBench() {
       const topRisk =
         clauses.find((c) => c.currentRisk === "high") ?? clauses[0];
       if (topRisk) {
-        inspectClause(topRisk.id, true);
+        inspectClause(topRisk.id, true, true);
       }
     }
   };
@@ -326,18 +397,172 @@ export default function RedlineBench() {
     (event: LibraryActionEvent<typeof library>) => {
       if (event.type === "NextRiskyClause") {
         const nextId = selectNextRiskyClause();
-        if (nextId) inspectClause(nextId);
+        if (nextId) inspectClause(nextId, false, true);
       } else if (
         event.type === "InspectClause" &&
         typeof event.params?.clauseId === "string"
       ) {
-        inspectClause(event.params.clauseId);
+        inspectClause(event.params.clauseId, false, true);
       }
     },
     [inspectClause, selectNextRiskyClause],
   );
 
   const isSampleContract = SAMPLE_CONTRACTS.some((c) => c.id === contract.id);
+
+  const benchInner = (isDrawer: boolean) => (
+    <>
+      <div className="rb-bench-bar">
+        <div className="rb-bench-bar-left">
+          <span className="rb-bench-kicker">OpenUI Bench</span>
+          <span className="rb-bench-active-name">{benchHeading}</span>
+        </div>
+
+        <div className="rb-bench-bar-right">
+          {benchStreaming && <span className="rb-stream-pill">Streaming</span>}
+
+          <div className="rb-stepper" aria-label="Slide between clauses">
+            <button
+              type="button"
+              className="rb-stepper-btn"
+              aria-label="Previous clause (Alt+Left)"
+              title="Previous clause (Alt+Left)"
+              onClick={() => handleStepClause(-1)}
+            >
+              ←
+            </button>
+            <span className="rb-mono rb-stepper-count">
+              {activeClauseIndex >= 0 ? activeClauseIndex + 1 : 1}/{contract.clauses.length}
+            </span>
+            <button
+              type="button"
+              className="rb-stepper-btn"
+              aria-label="Next clause (Alt+Right)"
+              title="Next clause (Alt+Right)"
+              onClick={() => handleStepClause(1)}
+            >
+              →
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className={`rb-btn rb-btn--ghost rb-btn--sm ${
+              showLangSource ? "rb-btn--applied" : ""
+            }`}
+            onClick={() => setShowLangSource((v) => !v)}
+            title="Inspect live OpenUI Lang program"
+          >
+            {"<> Lang"}
+          </button>
+          <button
+            type="button"
+            className="rb-btn rb-btn--ghost rb-btn--sm"
+            disabled={benchStreaming}
+            onClick={() => {
+              if (lastRequestRef.current) {
+                lastRequestRef.current();
+              } else if (selectedClauseId) {
+                inspectClause(selectedClauseId, true, isDrawer);
+              }
+            }}
+          >
+            Re-run
+          </button>
+          {isDrawer && (
+            <button
+              type="button"
+              className="rb-btn rb-btn--secondary rb-btn--sm"
+              onClick={() => setDrawerOpen(false)}
+              aria-label="Close clause drawer"
+            >
+              Close
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="rb-bench-scroll">
+        {isDrawer && activeClause && (
+          <section className="rb-drawer-diff-strip" aria-label="Live redline preview">
+            <div className="rb-drawer-diff-head">
+              <span className="rb-meta-label">Live Clause Preview</span>
+              <span className="rb-mono rb-score-chip">
+                §{activeClause.number} · {activeClause.currentScore}/100
+              </span>
+            </div>
+            <p className="rb-drawer-diff-prose">
+              {activeDiffTokens
+                ? activeDiffTokens.map((token, idx) => {
+                    if (token.type === "delete") {
+                      return (
+                        <del key={idx} className="rb-diff-del">
+                          {token.value}
+                        </del>
+                      );
+                    }
+                    if (token.type === "insert") {
+                      return (
+                        <ins key={idx} className="rb-diff-add">
+                          {token.value}
+                        </ins>
+                      );
+                    }
+                    return <React.Fragment key={idx}>{token.value}</React.Fragment>;
+                  })
+                : activeClause.originalText}
+            </p>
+          </section>
+        )}
+
+        {showLangSource && (
+          <pre className="rb-lang-drawer rb-mono">
+            {benchResponse || "// Waiting for OpenUI Lang stream…"}
+          </pre>
+        )}
+
+        {benchError ? (
+          <div className="rb-error-box" role="alert">
+            <strong>OpenUI Gateway Error</strong>
+            <p>{benchError}</p>
+            <div>
+              <button
+                type="button"
+                className="rb-btn rb-btn--secondary rb-btn--sm"
+                onClick={() => lastRequestRef.current?.()}
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        ) : !benchResponse && benchStreaming ? (
+          <div className="rb-loading-box">
+            Streaming interactive OpenUI controls for {benchHeading}…
+          </div>
+        ) : benchResponse ? (
+          <Renderer
+            library={library}
+            response={benchResponse}
+            isStreaming={benchStreaming}
+            onAction={handleRendererAction}
+            onError={(errors) => {
+              if (process.env.NODE_ENV === "development" && errors.length > 0) {
+                console.warn("[RedlineBench OpenUI errors]", errors);
+              }
+            }}
+          />
+        ) : (
+          <div className="rb-loading-box">
+            Click any clause to stream live redline controls.
+          </div>
+        )}
+
+        <p className="rb-disclaimer" style={{ marginTop: 18 }}>
+          RedlineBench drafts negotiation wording for speed and clarity—not formal legal advice.
+        </p>
+      </div>
+    </>
+  );
 
   return (
     <div className="rb-shell" data-theme={theme}>
@@ -359,6 +584,26 @@ export default function RedlineBench() {
           </div>
 
           <span className="rb-divider-v" aria-hidden="true" />
+
+          <div className="rb-segmented" role="tablist" aria-label="Workspace mode">
+            {(
+              [
+                { id: "document", label: "Document" },
+                { id: "board", label: "Board" },
+              ] as Array<{ id: WorkspaceMode; label: string }>
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={workspaceMode === tab.id}
+                className={`rb-seg-btn ${workspaceMode === tab.id ? "is-active" : ""}`}
+                onClick={() => setWorkspaceMode(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
           <select
             id="contract-preset"
@@ -392,7 +637,10 @@ export default function RedlineBench() {
         </div>
 
         <div className="rb-topbar-right">
-          <div className="rb-fairness-meter" aria-label={`Contract fairness score ${fairnessScore} out of 100`}>
+          <div
+            className="rb-fairness-meter"
+            aria-label={`Contract fairness score ${fairnessScore} out of 100`}
+          >
             <span className="rb-fairness-label">Fairness</span>
             <div className="rb-fairness-bar">
               <div
@@ -487,94 +735,57 @@ export default function RedlineBench() {
         </div>
       </div>
 
-      <main className="rb-workspace">
-        <ContractSheet onSelectClause={(id) => inspectClause(id)} />
+      {workspaceMode === "document" ? (
+        <main className="rb-workspace">
+          <ContractSheet onSelectClause={(id) => inspectClause(id)} />
 
-        <aside className="rb-bench-pane" aria-label="OpenUI Clause Bench">
-          <div className="rb-bench-bar">
-            <div className="rb-bench-bar-left">
-              <span className="rb-bench-kicker">OpenUI Bench</span>
-              <span className="rb-bench-active-name">{benchHeading}</span>
-            </div>
+          <aside className="rb-bench-pane" aria-label="OpenUI Clause Bench">
+            {benchInner(false)}
+          </aside>
+        </main>
+      ) : (
+        <main className="rb-board-workspace">
+          <ClauseBoard onOpenClause={(id) => inspectClause(id, false, true)} />
 
-            <div className="rb-bench-bar-right">
-              {benchStreaming && <span className="rb-stream-pill">Streaming</span>}
-              <button
-                type="button"
-                className={`rb-btn rb-btn--ghost rb-btn--sm ${
-                  showLangSource ? "rb-btn--applied" : ""
-                }`}
-                onClick={() => setShowLangSource((v) => !v)}
-                title="Inspect live OpenUI Lang program"
-              >
-                {"<> Lang"}
-              </button>
-              <button
-                type="button"
-                className="rb-btn rb-btn--ghost rb-btn--sm"
-                disabled={benchStreaming}
-                onClick={() => {
-                  if (lastRequestRef.current) {
-                    lastRequestRef.current();
-                  } else if (selectedClauseId) {
-                    inspectClause(selectedClauseId, true);
-                  }
-                }}
-              >
-                Re-run
-              </button>
-            </div>
-          </div>
+          <div
+            className={`rb-drawer-backdrop ${drawerOpen ? "is-open" : ""}`}
+            aria-hidden={!drawerOpen}
+            onClick={() => setDrawerOpen(false)}
+          />
+          <aside
+            className={`rb-drawer ${drawerOpen ? "is-open" : ""}`}
+            role="dialog"
+            aria-modal="false"
+            aria-label="OpenUI Clause Bench Drawer"
+            aria-hidden={!drawerOpen}
+          >
+            {benchInner(true)}
+          </aside>
+        </main>
+      )}
 
-          <div className="rb-bench-scroll">
-            {showLangSource && (
-              <pre className="rb-lang-drawer rb-mono">
-                {benchResponse || "// Waiting for OpenUI Lang stream…"}
-              </pre>
-            )}
-
-            {benchError ? (
-              <div className="rb-error-box" role="alert">
-                <strong>OpenUI Gateway Error</strong>
-                <p>{benchError}</p>
-                <div>
-                  <button
-                    type="button"
-                    className="rb-btn rb-btn--secondary rb-btn--sm"
-                    onClick={() => lastRequestRef.current?.()}
-                  >
-                    Retry
-                  </button>
-                </div>
-              </div>
-            ) : !benchResponse && benchStreaming ? (
-              <div className="rb-loading-box">
-                Streaming interactive OpenUI controls for {benchHeading}…
-              </div>
-            ) : benchResponse ? (
-              <Renderer
-                library={library}
-                response={benchResponse}
-                isStreaming={benchStreaming}
-                onAction={handleRendererAction}
-                onError={(errors) => {
-                  if (process.env.NODE_ENV === "development" && errors.length > 0) {
-                    console.warn("[RedlineBench OpenUI errors]", errors);
-                  }
-                }}
-              />
-            ) : (
-              <div className="rb-loading-box">
-                Click any clause in the contract on the left to stream live redline controls.
-              </div>
-            )}
-
-            <p className="rb-disclaimer" style={{ marginTop: 18 }}>
-              RedlineBench drafts negotiation wording for speed and clarity—not formal legal advice.
-            </p>
-          </div>
-        </aside>
-      </main>
+      {toast && (
+        <div className="rb-toast" role="status" aria-live="polite">
+          <span>{toast.message}</span>
+          {toast.canUndo && (
+            <button
+              type="button"
+              className="rb-toast-undo"
+              onClick={undoLastAction}
+            >
+              Undo
+            </button>
+          )}
+          <button
+            type="button"
+            className="rb-toast-close"
+            aria-label="Dismiss notification"
+            onClick={dismissToast}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       <PasteContractModal
         open={pasteOpen}

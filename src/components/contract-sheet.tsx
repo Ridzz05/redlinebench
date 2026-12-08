@@ -27,7 +27,7 @@ export function ContractSheet({ onSelectClause }: ContractSheetProps) {
     return { edited, highRemaining, total: contract.clauses.length };
   }, [contract.clauses]);
 
-  const handleCopy = async (kind: "diff" | "clean") => {
+  const buildExportMarkdown = (kind: "diff" | "clean") => {
     const sections = contract.clauses.map((c) => {
       const body =
         kind === "diff"
@@ -35,7 +35,11 @@ export function ContractSheet({ onSelectClause }: ContractSheetProps) {
           : c.proposedText;
       return `### ${c.number} ${c.title}\n\n${body}`;
     });
-    const output = `# ${contract.title}\n_${contract.parties} · ${contract.jurisdiction}_\n\n${sections.join("\n\n")}`;
+    return `# ${contract.title}\n_${contract.parties} · ${contract.jurisdiction}_\n\n${sections.join("\n\n")}`;
+  };
+
+  const handleCopy = async (kind: "diff" | "clean") => {
+    const output = buildExportMarkdown(kind);
     try {
       await navigator.clipboard.writeText(output);
       setCopiedMode(kind);
@@ -43,6 +47,17 @@ export function ContractSheet({ onSelectClause }: ContractSheetProps) {
     } catch {
       // Clipboard unavailable
     }
+  };
+
+  const handleDownload = () => {
+    const output = buildExportMarkdown("diff");
+    const blob = new Blob([output], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${contract.id}-redline.md`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -193,6 +208,20 @@ export function ContractSheet({ onSelectClause }: ContractSheetProps) {
             onClick={() => handleCopy("clean")}
           >
             {copiedMode === "clean" ? "Copied Clean" : "Copy Clean Draft"}
+          </button>
+          <button
+            type="button"
+            className="rb-btn rb-btn--secondary rb-btn--sm"
+            onClick={handleDownload}
+          >
+            Download .md
+          </button>
+          <button
+            type="button"
+            className="rb-btn rb-btn--secondary rb-btn--sm"
+            onClick={() => window.print()}
+          >
+            Print / PDF
           </button>
           <button
             type="button"
