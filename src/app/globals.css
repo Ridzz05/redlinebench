@@ -60,13 +60,13 @@
 
   --ink-primary: #f2eee6;
   --ink-secondary: #b7b0a4;
-  --ink-muted: #857e73;
+  --ink-muted: #a69e92;
 
   --border-hairline: #2e2b26;
   --border-strong: #423e37;
 
-  --accent-stamp: #ea580c;
-  --accent-stamp-hover: #f97316;
+  --accent-stamp: #c2410c;
+  --accent-stamp-hover: #b43c0b;
   --accent-soft: #2b1a12;
 
   --risk-high-ink: #fca5a5;
@@ -928,7 +928,7 @@ a:focus-visible {
 .rb-range-input {
   width: 100%;
   accent-color: var(--accent-stamp);
-  height: 6px;
+  height: 24px;
   cursor: pointer;
 }
 

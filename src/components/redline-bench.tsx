@@ -834,7 +834,7 @@ export default function RedlineBench() {
             type="button"
             className="rb-btn rb-btn--ghost rb-btn--sm"
             onClick={toggleTheme}
-            aria-label="Toggle light or dark desk theme"
+            title="Toggle light or dark desk theme"
           >
             {theme === "light" ? "Dark Desk" : "Paper Desk"}
           </button>
