@@ -1730,6 +1730,373 @@ a:focus-visible {
   }
 }
 
+/* ---------- v3 OpenUI Badge, Perspective Switch & Tactile Diff Pulse ---------- */
+
+.rb-openui-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: var(--accent-stamp);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  flex-shrink: 0;
+}
+
+.rb-bench-title-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rb-bench-provenance {
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rb-perspective-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.rb-perspective-btn:hover {
+  border-color: var(--accent-stamp);
+}
+
+.rb-perspective-btn.is-flipped {
+  border-color: var(--accent-stamp);
+  background: var(--accent-soft);
+}
+
+.rb-perspective-kicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.rb-perspective-role {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@keyframes rbClausePulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(22, 101, 52, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(22, 101, 52, 0.16);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(22, 101, 52, 0);
+  }
+}
+
+.rb-clause-item.is-pulsing {
+  animation: rbClausePulse 550ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rb-clause-item.is-pulsing {
+    animation: none;
+  }
+}
+
+/* ---------- PaymentTermsBuilder & RestrictionMatrix ---------- */
+
+.rb-composite-card {
+  gap: 14px;
+}
+
+.rb-cashflow-meter {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rb-cashflow-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rb-cashflow-readout {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.rb-cashflow-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border-hairline);
+  overflow: hidden;
+}
+
+.rb-cashflow-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 180ms ease, background 180ms ease;
+}
+
+.rb-cashflow-fill.is-good {
+  background: var(--risk-low-ink);
+}
+
+.rb-cashflow-fill.is-mid {
+  background: var(--risk-med-ink);
+}
+
+.rb-cashflow-fill.is-bad {
+  background: var(--risk-high-ink);
+}
+
+.rb-lever-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.rb-lever-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rb-lever-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.rb-lever-val {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-stamp);
+}
+
+.rb-pill-grid {
+  display: grid;
+  gap: 6px;
+}
+
+.rb-matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rb-matrix-card {
+  text-align: left;
+  padding: 10px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.rb-matrix-card:hover {
+  border-color: var(--border-strong);
+}
+
+.rb-matrix-card.is-selected {
+  border-color: var(--accent-stamp);
+  background: var(--accent-soft);
+}
+
+.rb-matrix-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.rb-matrix-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.rb-matrix-desc {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
+
+/* ---------- Drag & Drop File Dropzone ---------- */
+
+.rb-dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1.5px dashed var(--border-strong);
+  background: var(--bg-subtle);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.rb-dropzone.is-drag-over {
+  border-color: var(--accent-stamp);
+  background: var(--accent-soft);
+}
+
+.rb-dropzone-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+  color: var(--ink-primary);
+}
+
+.rb-upload-status {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--risk-low-bg);
+  border: 1px solid var(--risk-low-border);
+  color: var(--risk-low-ink);
+  font-size: 12px;
+}
+
+.rb-upload-error {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--risk-high-bg);
+  border: 1px solid var(--risk-high-border);
+  color: var(--risk-high-ink);
+  font-size: 12px;
+}
+
+/* ---------- Streaming Paper & Ink Skeleton ---------- */
+
+@keyframes rbSkelShimmer {
+  0% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0.45;
+  }
+}
+
+.rb-skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rb-skeleton-card {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: rbSkelShimmer 1.3s ease-in-out infinite;
+}
+
+.rb-skel-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rb-skel-pill {
+  width: 82px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--border-hairline);
+}
+
+.rb-skel-chip {
+  width: 90px;
+  height: 18px;
+  border-radius: 6px;
+  background: var(--border-hairline);
+}
+
+.rb-skel-line {
+  height: 12px;
+  width: 88%;
+  border-radius: 6px;
+  background: var(--border-hairline);
+}
+
+.rb-skel-line--lg {
+  height: 18px;
+  width: 72%;
+}
+
+.rb-skel-line--md {
+  height: 14px;
+  width: 55%;
+}
+
+.rb-skel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rb-skel-box {
+  height: 62px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+.rb-skel-bar {
+  height: 10px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--border-hairline);
+}
+
+.rb-skel-stops {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.rb-skel-stop {
+  height: 44px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
 /* ---------- Responsive ---------- */
 
 @media (max-width: 960px) {

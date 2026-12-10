@@ -47,6 +47,7 @@ export default function RedlineBench() {
   const workspaceMode = useContractStore((s) => s.workspaceMode);
   const drawerOpen = useContractStore((s) => s.drawerOpen);
   const theme = useContractStore((s) => s.theme);
+  const perspective = useContractStore((s) => s.perspective);
   const toast = useContractStore((s) => s.toast);
   const benchResponse = useContractStore((s) => s.benchResponse);
   const benchStreaming = useContractStore((s) => s.benchStreaming);
@@ -63,6 +64,7 @@ export default function RedlineBench() {
   const setWorkspaceMode = useContractStore((s) => s.setWorkspaceMode);
   const setDrawerOpen = useContractStore((s) => s.setDrawerOpen);
   const toggleTheme = useContractStore((s) => s.toggleTheme);
+  const togglePerspective = useContractStore((s) => s.togglePerspective);
   const undoLastAction = useContractStore((s) => s.undoLastAction);
   const dismissToast = useContractStore((s) => s.dismissToast);
 
@@ -74,6 +76,7 @@ export default function RedlineBench() {
   const [parseMeta, setParseMeta] = useState<ParseResult["meta"] | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const prefetchAbortRef = useRef<AbortController | null>(null);
   const lastRequestRef = useRef<(() => void) | null>(null);
   const initialBootRef = useRef(false);
 
@@ -108,11 +111,95 @@ export default function RedlineBench() {
     "Simplify termination terms",
   ];
 
+  const getEffectiveMeta = useCallback(() => {
+    const state = useContractStore.getState();
+    const isPrimary = state.perspective === "primary";
+    return {
+      title: state.contract.title,
+      category: state.contract.category,
+      parties: state.contract.parties,
+      jurisdiction: state.contract.jurisdiction,
+      yourRole: isPrimary ? state.contract.yourRole : state.contract.counterpartyRole,
+      counterpartyRole: isPrimary ? state.contract.counterpartyRole : state.contract.yourRole,
+    };
+  }, []);
+
+  const prefetchNextRisky = useCallback(
+    async (fromClauseId: string) => {
+      const state = useContractStore.getState();
+      const idx = state.contract.clauses.findIndex((c) => c.id === fromClauseId);
+      const ordered = [
+        ...state.contract.clauses.slice(idx + 1),
+        ...state.contract.clauses.slice(0, Math.max(0, idx)),
+      ];
+      const target =
+        ordered.find((c) => c.currentRisk === "high" && c.status !== "accepted") ??
+        ordered[0];
+      if (!target) return;
+
+      const cacheKey = `${state.contract.id}:${target.id}:${state.perspective}:${selectedModel}`;
+      if (state.benchCache[cacheKey]) return;
+
+      prefetchAbortRef.current?.abort();
+      const controller = new AbortController();
+      prefetchAbortRef.current = controller;
+
+      try {
+        const res = await fetch("/api/redline", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "clause",
+            model: selectedModel,
+            contractMeta: getEffectiveMeta(),
+            clause: target,
+          }),
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) return;
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let assembled = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() ?? "";
+          for (const frame of frames) {
+            const line = frame.split("\n").find((l) => l.trim().startsWith("data:"));
+            if (!line) continue;
+            const raw = line.trim().slice(5).trim();
+            if (!raw) continue;
+            try {
+              const parsed = JSON.parse(raw) as { delta?: string; error?: unknown };
+              if (parsed.error) return;
+              if (parsed.delta) assembled += parsed.delta;
+            } catch {
+              // Ignore malformed chunk
+            }
+          }
+        }
+
+        if (assembled.trim().length > 20) {
+          useContractStore.getState().cacheBenchResponse(cacheKey, assembled);
+        }
+      } catch {
+        // Silent background prefetch failure is harmless
+      }
+    },
+    [getEffectiveMeta, selectedModel],
+  );
+
   const streamBench = useCallback(
     async (opts: {
       heading: string;
       cacheKey?: string;
       forceFresh?: boolean;
+      prefetchAfterClauseId?: string;
       payload: Record<string, unknown>;
     }) => {
       const store = useContractStore.getState();
@@ -120,10 +207,14 @@ export default function RedlineBench() {
       if (opts.cacheKey && !opts.forceFresh && store.benchCache[opts.cacheKey]) {
         abortRef.current?.abort();
         store.setBenchFromCache(opts.heading, store.benchCache[opts.cacheKey]);
+        if (opts.prefetchAfterClauseId) {
+          void prefetchNextRisky(opts.prefetchAfterClauseId);
+        }
         return;
       }
 
       abortRef.current?.abort();
+      prefetchAbortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
 
@@ -190,13 +281,16 @@ export default function RedlineBench() {
         }
 
         useContractStore.getState().finishBenchStream(reqId, opts.cacheKey);
+        if (opts.prefetchAfterClauseId) {
+          void prefetchNextRisky(opts.prefetchAfterClauseId);
+        }
       } catch (err) {
         if ((err as Error)?.name === "AbortError") return;
         const msg = err instanceof Error ? err.message : "Network error while streaming OpenUI.";
         useContractStore.getState().failBenchStream(reqId, msg);
       }
     },
-    [selectedModel],
+    [prefetchNextRisky, selectedModel],
   );
 
   const inspectClause = useCallback(
@@ -211,23 +305,17 @@ export default function RedlineBench() {
       }
 
       const heading = `§${clause.number} · ${clause.title}`;
-      const cacheKey = `${state.contract.id}:${clause.id}:${selectedModel}`;
+      const cacheKey = `${state.contract.id}:${clause.id}:${state.perspective}:${selectedModel}`;
 
       const run = (overrideFresh: boolean) =>
         void streamBench({
           heading,
           cacheKey,
           forceFresh: overrideFresh,
+          prefetchAfterClauseId: clause.id,
           payload: {
             mode: "clause",
-            contractMeta: {
-              title: state.contract.title,
-              category: state.contract.category,
-              parties: state.contract.parties,
-              jurisdiction: state.contract.jurisdiction,
-              counterpartyRole: state.contract.counterpartyRole,
-              yourRole: state.contract.yourRole,
-            },
+            contractMeta: getEffectiveMeta(),
             clause,
           },
         });
@@ -235,7 +323,7 @@ export default function RedlineBench() {
       lastRequestRef.current = () => run(true);
       run(forceFresh);
     },
-    [selectClause, selectedModel, setDrawerOpen, streamBench],
+    [getEffectiveMeta, selectClause, selectedModel, setDrawerOpen, streamBench],
   );
 
   const handleStepClause = useCallback(
@@ -263,14 +351,7 @@ export default function RedlineBench() {
           payload: {
             mode: "goal",
             goal: trimmed,
-            contractMeta: {
-              title: state.contract.title,
-              category: state.contract.category,
-              parties: state.contract.parties,
-              jurisdiction: state.contract.jurisdiction,
-              counterpartyRole: state.contract.counterpartyRole,
-              yourRole: state.contract.yourRole,
-            },
+            contractMeta: getEffectiveMeta(),
             clauses: state.contract.clauses,
           },
         });
@@ -278,7 +359,7 @@ export default function RedlineBench() {
       lastRequestRef.current = run;
       run();
     },
-    [setDrawerOpen, streamBench],
+    [getEffectiveMeta, setDrawerOpen, streamBench],
   );
 
   const draftCounterOffer = useCallback(() => {
@@ -293,21 +374,14 @@ export default function RedlineBench() {
         payload: {
           mode: "counter_offer",
           tone: "Collaborative, concise, and practical",
-          contractMeta: {
-            title: state.contract.title,
-            category: state.contract.category,
-            parties: state.contract.parties,
-            jurisdiction: state.contract.jurisdiction,
-            counterpartyRole: state.contract.counterpartyRole,
-            yourRole: state.contract.yourRole,
-          },
+          contractMeta: getEffectiveMeta(),
           clauses: state.contract.clauses,
         },
       });
 
     lastRequestRef.current = run;
     run();
-  }, [setDrawerOpen, streamBench]);
+  }, [getEffectiveMeta, setDrawerOpen, streamBench]);
 
   // Restore saved drafts from localStorage and auto-stream #1 clause on initial mount.
   useEffect(() => {
@@ -344,6 +418,7 @@ export default function RedlineBench() {
   }, [drawerOpen, pasteOpen, setDrawerOpen, handleStepClause]);
 
   const handleContractSwitch = (nextId: string) => {
+    prefetchAbortRef.current?.abort();
     selectSampleContract(nextId);
     setGoalInput("");
     const firstId = useContractStore.getState().contract.clauses[0]?.id;
@@ -351,6 +426,18 @@ export default function RedlineBench() {
       inspectClause(firstId);
     }
   };
+
+  const handleTogglePerspective = () => {
+    prefetchAbortRef.current?.abort();
+    togglePerspective();
+    const currentId = useContractStore.getState().selectedClauseId;
+    if (currentId) {
+      inspectClause(currentId, false, workspaceMode === "board" && drawerOpen);
+    }
+  };
+
+  const activeRoleLabel =
+    perspective === "primary" ? contract.yourRole : contract.counterpartyRole;
 
   const handleCustomContractSubmit = async (title: string, rawText: string) => {
     setScanningCustom(true);
@@ -421,8 +508,13 @@ export default function RedlineBench() {
     <>
       <div className="rb-bench-bar">
         <div className="rb-bench-bar-left">
-          <span className="rb-bench-kicker">OpenUI Bench</span>
-          <span className="rb-bench-active-name">{benchHeading}</span>
+          <span className="rb-openui-badge">OPENUI</span>
+          <div className="rb-bench-title-group">
+            <span className="rb-bench-active-name">{benchHeading}</span>
+            <span className="rb-bench-provenance">
+              Controls generated for {activeRoleLabel}
+            </span>
+          </div>
         </div>
 
         <div className="rb-bench-bar-right">
@@ -562,8 +654,31 @@ export default function RedlineBench() {
             </div>
           </div>
         ) : !benchResponse && benchStreaming ? (
-          <div className="rb-loading-box">
-            Streaming interactive OpenUI controls for {benchHeading}…
+          <div className="rb-skeleton-stack" role="status" aria-label={`Streaming OpenUI controls for ${benchHeading}`}>
+            <div className="rb-skeleton-card">
+              <div className="rb-skel-row">
+                <span className="rb-skel-pill" />
+                <span className="rb-skel-chip" />
+              </div>
+              <span className="rb-skel-line rb-skel-line--lg" />
+              <span className="rb-skel-line" />
+              <div className="rb-skel-grid">
+                <span className="rb-skel-box" />
+                <span className="rb-skel-box" />
+              </div>
+            </div>
+            <div className="rb-skeleton-card">
+              <span className="rb-skel-line rb-skel-line--md" />
+              <span className="rb-skel-bar" />
+              <div className="rb-skel-stops">
+                <span className="rb-skel-stop" />
+                <span className="rb-skel-stop" />
+                <span className="rb-skel-stop" />
+              </div>
+            </div>
+            <p className="rb-muted-text rb-mono" style={{ fontSize: 11, textAlign: "center" }}>
+              Streaming bespoke OpenUI controls for {benchHeading}…
+            </p>
           </div>
         ) : benchResponse ? (
           <Renderer
@@ -664,7 +779,18 @@ export default function RedlineBench() {
             className="rb-btn rb-btn--secondary rb-btn--sm"
             onClick={() => setPasteOpen(true)}
           >
-            Paste Contract
+            Upload / Paste
+          </button>
+
+          <button
+            type="button"
+            className={`rb-perspective-btn ${perspective === "counterparty" ? "is-flipped" : ""}`}
+            onClick={handleTogglePerspective}
+            title={`Switch negotiation side between ${contract.yourRole} and ${contract.counterpartyRole}`}
+          >
+            <span className="rb-perspective-kicker">As</span>
+            <span className="rb-perspective-role">{activeRoleLabel}</span>
+            <span aria-hidden="true">⇄</span>
           </button>
         </div>
 

@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { diffWords, formatDiffMarkdown } from "@/lib/diff";
+import { buildRedlineDocxBlob } from "@/lib/docx-export";
 import { useContractStore, type ViewMode } from "@/store/use-contract-store";
 
 interface ContractSheetProps {
@@ -11,11 +12,26 @@ interface ContractSheetProps {
 export function ContractSheet({ onSelectClause }: ContractSheetProps) {
   const contract = useContractStore((s) => s.contract);
   const selectedClauseId = useContractStore((s) => s.selectedClauseId);
+  const lastEditedClauseId = useContractStore((s) => s.lastEditedClauseId);
+  const lastEditedTick = useContractStore((s) => s.lastEditedTick);
   const viewMode = useContractStore((s) => s.viewMode);
   const setViewMode = useContractStore((s) => s.setViewMode);
   const revertAllClauses = useContractStore((s) => s.revertAllClauses);
 
   const [copiedMode, setCopiedMode] = useState<"diff" | "clean" | null>(null);
+  const [exportingDocx, setExportingDocx] = useState(false);
+  const clauseRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  useEffect(() => {
+    if (!lastEditedClauseId || lastEditedTick === 0) return;
+    const el = clauseRefs.current[lastEditedClauseId];
+    if (!el) return;
+    el.classList.remove("is-pulsing");
+    void el.offsetWidth;
+    el.classList.add("is-pulsing");
+    const timer = window.setTimeout(() => el.classList.remove("is-pulsing"), 600);
+    return () => window.clearTimeout(timer);
+  }, [lastEditedClauseId, lastEditedTick]);
 
   const stats = useMemo(() => {
     const edited = contract.clauses.filter(
@@ -58,6 +74,22 @@ export function ContractSheet({ onSelectClause }: ContractSheetProps) {
     a.download = `${contract.id}-redline.md`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadDocx = async () => {
+    if (exportingDocx) return;
+    setExportingDocx(true);
+    try {
+      const blob = await buildRedlineDocxBlob(contract);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${contract.id}-redline.docx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExportingDocx(false);
+    }
   };
 
   return (
@@ -108,6 +140,9 @@ export function ContractSheet({ onSelectClause }: ContractSheetProps) {
               return (
                 <button
                   key={clause.id}
+                  ref={(node) => {
+                    clauseRefs.current[clause.id] = node;
+                  }}
                   type="button"
                   aria-pressed={isSelected}
                   className={`rb-clause-item rb-clause-item--${clause.currentRisk} ${
@@ -208,6 +243,15 @@ export function ContractSheet({ onSelectClause }: ContractSheetProps) {
             onClick={() => handleCopy("clean")}
           >
             {copiedMode === "clean" ? "Copied Clean" : "Copy Clean Draft"}
+          </button>
+          <button
+            type="button"
+            className="rb-btn rb-btn--primary rb-btn--sm"
+            disabled={exportingDocx}
+            onClick={handleDownloadDocx}
+            title="Export Word document (.docx) with native Microsoft Word Track Changes"
+          >
+            {exportingDocx ? "Building .docx…" : "Download .docx"}
           </button>
           <button
             type="button"

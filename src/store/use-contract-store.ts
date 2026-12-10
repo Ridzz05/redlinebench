@@ -10,6 +10,7 @@ import {
 export type ViewMode = "diff" | "clean" | "original";
 export type WorkspaceMode = "document" | "board";
 export type ThemeMode = "light" | "dark";
+export type NegotiationPerspective = "primary" | "counterparty";
 
 interface SafeguardEntry {
   text: string;
@@ -27,6 +28,8 @@ export interface ClauseDraftState {
   /** Tracks active UI selections so controls stay synced when re-rendering. */
   sliderStops: Record<string, number>;
   selectedPositions: Record<string, string>;
+  /** Tracks multi-lever component parameters (PaymentTermsBuilder, RestrictionMatrix). */
+  compositeParams?: Record<string, Record<string, number>>;
 }
 
 export interface ToastMessage {
@@ -55,6 +58,7 @@ function emptyDraft(): ClauseDraftState {
     safeguards: {},
     sliderStops: {},
     selectedPositions: {},
+    compositeParams: {},
   };
 }
 
@@ -63,11 +67,18 @@ function cloneDrafts(
 ): Record<string, ClauseDraftState> {
   const out: Record<string, ClauseDraftState> = {};
   for (const [k, d] of Object.entries(drafts)) {
+    const compCopy: Record<string, Record<string, number>> = {};
+    if (d.compositeParams) {
+      for (const [ck, cv] of Object.entries(d.compositeParams)) {
+        compCopy[ck] = { ...cv };
+      }
+    }
     out[k] = {
       ...d,
       safeguards: { ...d.safeguards },
       sliderStops: { ...d.sliderStops },
       selectedPositions: { ...d.selectedPositions },
+      compositeParams: compCopy,
     };
   }
   return out;
@@ -205,6 +216,11 @@ export interface ContractStore {
   workspaceMode: WorkspaceMode;
   drawerOpen: boolean;
   theme: ThemeMode;
+  perspective: NegotiationPerspective;
+
+  /** Tracks latest mutated clause for tactile visual highlight pulse. */
+  lastEditedClauseId: string | null;
+  lastEditedTick: number;
 
   toast: ToastMessage | null;
   undoSnapshot: UndoSnapshot | null;
@@ -232,6 +248,7 @@ export interface ContractStore {
   setWorkspaceMode: (mode: WorkspaceMode) => void;
   setDrawerOpen: (open: boolean) => void;
   toggleTheme: () => void;
+  togglePerspective: () => NegotiationPerspective;
 
   moveClauseToStatus: (clauseId: string, targetStatus: ClauseStatus) => void;
   reorderClause: (
@@ -253,6 +270,15 @@ export interface ContractStore {
     clauseId: string;
     controlKey: string;
     optionId: string;
+    rewrittenText: string;
+    riskDelta: number;
+    summary: string;
+  }) => void;
+
+  applyCompositeDraft: (params: {
+    clauseId: string;
+    controlKey: string;
+    paramsState: Record<string, number>;
     rewrittenText: string;
     riskDelta: number;
     summary: string;
@@ -288,6 +314,7 @@ export interface ContractStore {
   finishBenchStream: (requestId: number, cacheKey?: string) => void;
   failBenchStream: (requestId: number, error: string) => void;
   setBenchFromCache: (heading: string, response: string) => void;
+  cacheBenchResponse: (cacheKey: string, response: string) => void;
 }
 
 const initialContract = cloneContract(SAMPLE_CONTRACTS[0]);
@@ -301,6 +328,9 @@ export const useContractStore = create<ContractStore>((set, get) => ({
   workspaceMode: "document",
   drawerOpen: false,
   theme: "light",
+  perspective: "primary",
+  lastEditedClauseId: null,
+  lastEditedTick: 0,
 
   toast: null,
   undoSnapshot: null,
@@ -327,6 +357,8 @@ export const useContractStore = create<ContractStore>((set, get) => ({
       drafts: nextDrafts,
       selectedClauseId: first?.id ?? null,
       drawerOpen: false,
+      perspective: "primary",
+      lastEditedClauseId: null,
       toast: null,
       undoSnapshot: null,
       benchResponse: "",
@@ -345,6 +377,8 @@ export const useContractStore = create<ContractStore>((set, get) => ({
       drafts: {},
       selectedClauseId: first?.id ?? null,
       drawerOpen: false,
+      perspective: "primary",
+      lastEditedClauseId: null,
       toast: null,
       undoSnapshot: null,
       benchResponse: "",
@@ -438,6 +472,23 @@ export const useContractStore = create<ContractStore>((set, get) => ({
     set((s) => ({
       theme: s.theme === "light" ? "dark" : "light",
     })),
+
+  togglePerspective: () => {
+    const state = get();
+    const next: NegotiationPerspective =
+      state.perspective === "primary" ? "counterparty" : "primary";
+    const activeRole =
+      next === "primary" ? state.contract.yourRole : state.contract.counterpartyRole;
+    set({
+      perspective: next,
+      toast: {
+        id: ++toastCounter,
+        message: `Switched perspective — negotiating as ${activeRole}`,
+        canUndo: false,
+      },
+    });
+    return next;
+  },
 
   moveClauseToStatus: (clauseId, targetStatus) => {
     set((state) => {
@@ -546,6 +597,8 @@ export const useContractStore = create<ContractStore>((set, get) => ({
       return {
         drafts: nextDrafts,
         contract: nextContract,
+        lastEditedClauseId: clauseId,
+        lastEditedTick: state.lastEditedTick + 1,
       };
     });
   },
@@ -586,6 +639,53 @@ export const useContractStore = create<ContractStore>((set, get) => ({
       return {
         drafts: nextDrafts,
         contract: nextContract,
+        lastEditedClauseId: clauseId,
+        lastEditedTick: state.lastEditedTick + 1,
+      };
+    });
+  },
+
+  applyCompositeDraft: ({ clauseId, controlKey, paramsState, rewrittenText, riskDelta, summary }) => {
+    set((state) => {
+      const clause = state.contract.clauses.find((c) => c.id === clauseId);
+      if (!clause) return state;
+
+      const prevDraft = state.drafts[clauseId] ?? emptyDraft();
+      const isOriginal = rewrittenText.trim() === clause.originalText.trim();
+      const nextDraft: ClauseDraftState = {
+        ...prevDraft,
+        baseDraftText: isOriginal ? null : rewrittenText,
+        baseDraftDelta: isOriginal ? 0 : riskDelta,
+        baseSummary: isOriginal ? undefined : summary,
+        compositeParams: {
+          ...(prevDraft.compositeParams ?? {}),
+          [controlKey]: { ...paramsState },
+        },
+      };
+
+      const materialized = materializeClause(clause.originalText, clause.baseScore, nextDraft);
+      const changed = materialized.proposedText.trim() !== clause.originalText.trim();
+      const nextDrafts = { ...state.drafts, [clauseId]: nextDraft };
+      const nextContract: ContractDocument = {
+        ...state.contract,
+        clauses: state.contract.clauses.map((c) =>
+          c.id === clauseId
+            ? {
+                ...c,
+                ...materialized,
+                status: changed ? "redlined" : "unreviewed",
+              }
+            : c,
+        ),
+      };
+
+      saveToStorage(nextContract, nextDrafts);
+
+      return {
+        drafts: nextDrafts,
+        contract: nextContract,
+        lastEditedClauseId: clauseId,
+        lastEditedTick: state.lastEditedTick + 1,
       };
     });
   },
@@ -629,6 +729,8 @@ export const useContractStore = create<ContractStore>((set, get) => ({
       return {
         drafts: nextDrafts,
         contract: nextContract,
+        lastEditedClauseId: clauseId,
+        lastEditedTick: state.lastEditedTick + 1,
       };
     });
   },
@@ -857,6 +959,13 @@ export const useContractStore = create<ContractStore>((set, get) => ({
       benchResponse: response,
       benchStreaming: false,
       benchError: null,
+    }));
+  },
+
+  cacheBenchResponse: (cacheKey, response) => {
+    if (!cacheKey || response.trim().length <= 20) return;
+    set((state) => ({
+      benchCache: { ...state.benchCache, [cacheKey]: response },
     }));
   },
 }));

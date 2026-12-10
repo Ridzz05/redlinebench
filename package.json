@@ -24,10 +24,12 @@
     "@openuidev/react-lang": "1.2.1",
     "@openuidev/react-ui": "0.20.3",
     "@openuidev/server": "^0.6.1",
+    "jszip": "^3.10.2",
     "langchain": "^1.5.5",
     "next": "^16.3.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",
+    "unpdf": "^3.0.0",
     "zod": "^4.4.3",
     "zustand": "^4.5.5"
   },

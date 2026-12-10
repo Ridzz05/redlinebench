@@ -35,6 +35,40 @@ const BulkPatchSchema = z.object({
   riskDelta: z.number(),
 });
 
+const PaymentNetOptionSchema = z.object({
+  label: z.string(),
+  days: z.number(),
+  riskDelta: z.number(),
+});
+
+const PaymentDepositOptionSchema = z.object({
+  label: z.string(),
+  pct: z.number(),
+  clausePhrase: z.string(),
+  riskDelta: z.number(),
+});
+
+const PaymentLateFeeOptionSchema = z.object({
+  label: z.string(),
+  clausePhrase: z.string(),
+  riskDelta: z.number(),
+});
+
+const RestrictionDurationSchema = z.object({
+  label: z.string(),
+  months: z.number(),
+  clausePhrase: z.string(),
+  riskDelta: z.number(),
+});
+
+const RestrictionScopeSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  summary: z.string(),
+  clausePhrase: z.string(),
+  riskDelta: z.number(),
+});
+
 export const ClauseDiagnosis = defineComponent({
   name: "ClauseDiagnosis",
   description:
@@ -633,10 +667,398 @@ export const CalloutNote = defineComponent({
   },
 });
 
+export const PaymentTermsBuilder = defineComponent({
+  name: "PaymentTermsBuilder",
+  description:
+    "Domain-specific 3-lever payment clause composer (Payment Window Net days + Upfront Deposit slider + Late Interest pills + Cash-Flow Wait Meter). Use for payment, invoicing, deposit, or late-fee clauses.",
+  props: z.object({
+    clauseId: z.string(),
+    label: z.string(),
+    originalText: z.string(),
+    draftTemplate: z.string(),
+    netOptions: z.array(PaymentNetOptionSchema),
+    depositOptions: z.array(PaymentDepositOptionSchema),
+    lateFeeOptions: z.array(PaymentLateFeeOptionSchema),
+  }),
+  component: function PaymentTermsBuilderComponent({ props, statementId, bindSource }) {
+    const controlKey = statementId ?? props.label ?? "payment-builder";
+    const applyCompositeDraft = useContractStore((s) => s.applyCompositeDraft);
+    const saved = useContractStore(
+      (s) => s.drafts[props.clauseId]?.compositeParams?.[controlKey],
+    );
+
+    const netOptions = useMemo(
+      () => (Array.isArray(props.netOptions) ? props.netOptions.filter((o) => o && typeof o.label === "string") : []),
+      [props.netOptions],
+    );
+    const depositOptions = useMemo(
+      () => (Array.isArray(props.depositOptions) ? props.depositOptions.filter((o) => o && typeof o.label === "string") : []),
+      [props.depositOptions],
+    );
+    const lateFeeOptions = useMemo(
+      () => (Array.isArray(props.lateFeeOptions) ? props.lateFeeOptions.filter((o) => o && typeof o.label === "string") : []),
+      [props.lateFeeOptions],
+    );
+
+    const netIdx = Math.max(0, Math.min(netOptions.length - 1, saved?.netIdx ?? 0));
+    const depIdx = Math.max(0, Math.min(depositOptions.length - 1, saved?.depIdx ?? 0));
+    const feeIdx = Math.max(0, Math.min(lateFeeOptions.length - 1, saved?.feeIdx ?? 0));
+
+    const ready =
+      netOptions.length > 0 &&
+      depositOptions.length > 0 &&
+      lateFeeOptions.length > 0 &&
+      Boolean(props.draftTemplate);
+
+    const commit = (partial: { netIdx?: number; depIdx?: number; feeIdx?: number }) => {
+      if (!ready) return;
+      const latest = useContractStore.getState().drafts[props.clauseId]?.compositeParams?.[controlKey];
+      const nextNet = partial.netIdx ?? latest?.netIdx ?? netIdx;
+      const nextDep = partial.depIdx ?? latest?.depIdx ?? depIdx;
+      const nextFee = partial.feeIdx ?? latest?.feeIdx ?? feeIdx;
+      const net = netOptions[nextNet];
+      const dep = depositOptions[nextDep];
+      const fee = lateFeeOptions[nextFee];
+      if (!net || !dep || !fee) return;
+
+      const isOriginal = nextNet === 0 && nextDep === 0 && nextFee === 0;
+      const rewrittenText = isOriginal
+        ? props.originalText
+        : props.draftTemplate
+            .replace(/\{netDays\}/g, String(net.days))
+            .replace(/\{deposit\}/g, dep.clausePhrase)
+            .replace(/\{lateFee\}/g, fee.clausePhrase)
+            .replace(/\s+/g, " ")
+            .trim();
+
+      const totalDelta = Math.max(
+        0,
+        (net.riskDelta || 0) + (dep.riskDelta || 0) + (fee.riskDelta || 0),
+      );
+      applyCompositeDraft({
+        clauseId: props.clauseId,
+        controlKey,
+        paramsState: { netIdx: nextNet, depIdx: nextDep, feeIdx: nextFee },
+        rewrittenText,
+        riskDelta: isOriginal ? 0 : totalDelta,
+        summary: isOriginal
+          ? ""
+          : `${net.label} · ${dep.label} deposit · ${fee.label} late fee`,
+      });
+    };
+
+    if (!ready) {
+      return (
+        <section {...bindSource?.()} className="rb-card rb-control-loading">
+          <span className="rb-meta-label">{props.label || "Payment Terms Builder"}</span>
+          <p className="rb-muted-text">Streaming payment levers…</p>
+        </section>
+      );
+    }
+
+    const activeNet = netOptions[netIdx];
+    const activeDep = depositOptions[depIdx];
+    const activeFee = lateFeeOptions[feeIdx];
+    const maxDays = Math.max(...netOptions.map((o) => o.days), 90);
+    const waitPct = Math.max(10, Math.min(100, Math.round((activeNet.days / maxDays) * 100)));
+    const combinedDelta =
+      netIdx === 0 && depIdx === 0 && feeIdx === 0
+        ? 0
+        : (activeNet.riskDelta || 0) + (activeDep.riskDelta || 0) + (activeFee.riskDelta || 0);
+
+    return (
+      <section {...bindSource?.()} className="rb-card rb-composite-card">
+        <div className="rb-control-header">
+          <span {...bindSource?.("label")} className="rb-control-label">
+            {props.label}
+          </span>
+          <span className="rb-mono rb-slider-value">
+            {activeNet.label} · {activeDep.label}
+            {combinedDelta > 0 && <span className="rb-delta-pos"> +{combinedDelta}</span>}
+          </span>
+        </div>
+
+        <div className="rb-cashflow-meter">
+          <div className="rb-cashflow-head">
+            <span className="rb-meta-label">Cash-Flow Exposure</span>
+            <span className="rb-mono rb-cashflow-readout">
+              {activeNet.days}d wait · {activeDep.pct}% upfront
+            </span>
+          </div>
+          <div className="rb-cashflow-track">
+            <div
+              className={`rb-cashflow-fill ${
+                activeNet.days <= 30 ? "is-good" : activeNet.days <= 45 ? "is-mid" : "is-bad"
+              }`}
+              style={{ width: `${waitPct}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="rb-lever-group">
+          <span className="rb-lever-label">Payment Window</span>
+          <div
+            className="rb-pill-grid"
+            style={{ gridTemplateColumns: `repeat(${netOptions.length}, minmax(0, 1fr))` }}
+          >
+            {netOptions.map((opt, idx) => (
+              <button
+                key={`${opt.label}-${idx}`}
+                type="button"
+                className={`rb-stop-btn ${idx === netIdx ? "is-active" : ""}`}
+                onClick={() => commit({ netIdx: idx })}
+              >
+                <span className="rb-stop-title">{opt.label}</span>
+                <span className="rb-mono rb-stop-val">{opt.days} days</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="rb-lever-group">
+          <div className="rb-lever-head">
+            <span className="rb-lever-label">Upfront Deposit</span>
+            <span className="rb-mono rb-lever-val">{activeDep.label}</span>
+          </div>
+          <input
+            id={`deposit-${props.clauseId}-${controlKey}`}
+            name={`deposit-${props.clauseId}-${controlKey}`}
+            type="range"
+            className="rb-range-input"
+            min={0}
+            max={Math.max(0, depositOptions.length - 1)}
+            step={1}
+            value={depIdx}
+            aria-label="Upfront deposit percentage"
+            onChange={(e) => commit({ depIdx: Number(e.target.value) })}
+          />
+          <div
+            className="rb-slider-stops"
+            style={{ gridTemplateColumns: `repeat(${depositOptions.length}, minmax(0, 1fr))` }}
+          >
+            {depositOptions.map((opt, idx) => (
+              <button
+                key={`${opt.label}-${idx}`}
+                type="button"
+                className={`rb-stop-btn ${idx === depIdx ? "is-active" : ""}`}
+                onClick={() => commit({ depIdx: idx })}
+              >
+                <span className="rb-mono rb-stop-val">{opt.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="rb-lever-group">
+          <span className="rb-lever-label">Late Payment Interest</span>
+          <div
+            className="rb-pill-grid"
+            style={{ gridTemplateColumns: `repeat(${lateFeeOptions.length}, minmax(0, 1fr))` }}
+          >
+            {lateFeeOptions.map((opt, idx) => (
+              <button
+                key={`${opt.label}-${idx}`}
+                type="button"
+                className={`rb-stop-btn ${idx === feeIdx ? "is-active" : ""}`}
+                onClick={() => commit({ feeIdx: idx })}
+              >
+                <span className="rb-stop-title">{opt.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+    );
+  },
+});
+
+export const RestrictionMatrix = defineComponent({
+  name: "RestrictionMatrix",
+  description:
+    "Domain-specific 2-axis restriction composer (Duration Horizon slider + Scope Matrix cards + Work Freedom Bar). Use for non-compete, exclusivity, non-solicitation, or post-term restriction clauses.",
+  props: z.object({
+    clauseId: z.string(),
+    label: z.string(),
+    originalText: z.string(),
+    draftTemplate: z.string(),
+    durationStops: z.array(RestrictionDurationSchema),
+    scopeOptions: z.array(RestrictionScopeSchema),
+  }),
+  component: function RestrictionMatrixComponent({ props, statementId, bindSource }) {
+    const controlKey = statementId ?? props.label ?? "restriction-matrix";
+    const applyCompositeDraft = useContractStore((s) => s.applyCompositeDraft);
+    const saved = useContractStore(
+      (s) => s.drafts[props.clauseId]?.compositeParams?.[controlKey],
+    );
+
+    const durationStops = useMemo(
+      () =>
+        Array.isArray(props.durationStops)
+          ? props.durationStops.filter((d) => d && typeof d.label === "string")
+          : [],
+      [props.durationStops],
+    );
+    const scopeOptions = useMemo(
+      () =>
+        Array.isArray(props.scopeOptions)
+          ? props.scopeOptions.filter((s) => s && typeof s.label === "string")
+          : [],
+      [props.scopeOptions],
+    );
+
+    const durIdx = Math.max(0, Math.min(durationStops.length - 1, saved?.durIdx ?? 0));
+    const scopeIdx = Math.max(0, Math.min(scopeOptions.length - 1, saved?.scopeIdx ?? 0));
+    const ready =
+      durationStops.length > 0 && scopeOptions.length > 0 && Boolean(props.draftTemplate);
+
+    const commit = (partial: { durIdx?: number; scopeIdx?: number }) => {
+      if (!ready) return;
+      const latest = useContractStore.getState().drafts[props.clauseId]?.compositeParams?.[controlKey];
+      const nextDur = partial.durIdx ?? latest?.durIdx ?? durIdx;
+      const nextScope = partial.scopeIdx ?? latest?.scopeIdx ?? scopeIdx;
+      const dur = durationStops[nextDur];
+      const scope = scopeOptions[nextScope];
+      if (!dur || !scope) return;
+
+      const isOriginal = nextDur === 0 && nextScope === 0;
+      const rewrittenText = isOriginal
+        ? props.originalText
+        : props.draftTemplate
+            .replace(/\{duration\}/g, dur.clausePhrase)
+            .replace(/\{scopeText\}/g, scope.clausePhrase)
+            .replace(/\s+/g, " ")
+            .trim();
+
+      const totalDelta = Math.max(0, (dur.riskDelta || 0) + (scope.riskDelta || 0));
+      applyCompositeDraft({
+        clauseId: props.clauseId,
+        controlKey,
+        paramsState: { durIdx: nextDur, scopeIdx: nextScope },
+        rewrittenText,
+        riskDelta: isOriginal ? 0 : totalDelta,
+        summary: isOriginal ? "" : `${dur.label} · ${scope.label}`,
+      });
+    };
+
+    if (!ready) {
+      return (
+        <section {...bindSource?.()} className="rb-card rb-control-loading">
+          <span className="rb-meta-label">{props.label || "Restriction Matrix"}</span>
+          <p className="rb-muted-text">Streaming scope &amp; duration matrix…</p>
+        </section>
+      );
+    }
+
+    const activeDur = durationStops[durIdx];
+    const activeScope = scopeOptions[scopeIdx];
+    const maxMonths = Math.max(...durationStops.map((d) => d.months), 24);
+    const freedomPct = Math.max(
+      12,
+      Math.min(100, Math.round(100 - (activeDur.months / maxMonths) * 65 + scopeIdx * 10)),
+    );
+    const combinedDelta =
+      durIdx === 0 && scopeIdx === 0
+        ? 0
+        : (activeDur.riskDelta || 0) + (activeScope.riskDelta || 0);
+
+    return (
+      <section {...bindSource?.()} className="rb-card rb-composite-card">
+        <div className="rb-control-header">
+          <span {...bindSource?.("label")} className="rb-control-label">
+            {props.label}
+          </span>
+          <span className="rb-mono rb-slider-value">
+            {activeDur.label} · {activeScope.label}
+            {combinedDelta > 0 && <span className="rb-delta-pos"> +{combinedDelta}</span>}
+          </span>
+        </div>
+
+        <div className="rb-cashflow-meter">
+          <div className="rb-cashflow-head">
+            <span className="rb-meta-label">Work Freedom Index</span>
+            <span className="rb-mono rb-cashflow-readout">
+              {freedomPct >= 75 ? "Protected" : freedomPct >= 45 ? "Narrowed" : "Locked Out"}
+            </span>
+          </div>
+          <div className="rb-cashflow-track">
+            <div
+              className={`rb-cashflow-fill ${
+                freedomPct >= 75 ? "is-good" : freedomPct >= 45 ? "is-mid" : "is-bad"
+              }`}
+              style={{ width: `${freedomPct}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="rb-lever-group">
+          <div className="rb-lever-head">
+            <span className="rb-lever-label">Restriction Duration</span>
+            <span className="rb-mono rb-lever-val">{activeDur.label}</span>
+          </div>
+          <input
+            id={`duration-${props.clauseId}-${controlKey}`}
+            name={`duration-${props.clauseId}-${controlKey}`}
+            type="range"
+            className="rb-range-input"
+            min={0}
+            max={Math.max(0, durationStops.length - 1)}
+            step={1}
+            value={durIdx}
+            aria-label="Restriction duration"
+            onChange={(e) => commit({ durIdx: Number(e.target.value) })}
+          />
+          <div
+            className="rb-slider-stops"
+            style={{ gridTemplateColumns: `repeat(${durationStops.length}, minmax(0, 1fr))` }}
+          >
+            {durationStops.map((stop, idx) => (
+              <button
+                key={`${stop.label}-${idx}`}
+                type="button"
+                className={`rb-stop-btn ${idx === durIdx ? "is-active" : ""}`}
+                onClick={() => commit({ durIdx: idx })}
+              >
+                <span className="rb-stop-title">{stop.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="rb-lever-group">
+          <span className="rb-lever-label">Restriction Scope</span>
+          <div className="rb-matrix-grid">
+            {scopeOptions.map((opt, idx) => {
+              const isSelected = idx === scopeIdx;
+              return (
+                <button
+                  key={opt.id || idx}
+                  type="button"
+                  className={`rb-matrix-card ${isSelected ? "is-selected" : ""}`}
+                  onClick={() => commit({ scopeIdx: idx })}
+                >
+                  <div className="rb-matrix-top">
+                    <span className="rb-matrix-title">{opt.label}</span>
+                    {opt.riskDelta > 0 && (
+                      <span className="rb-mono rb-delta-pos">+{opt.riskDelta}</span>
+                    )}
+                  </div>
+                  {opt.summary && <p className="rb-matrix-desc">{opt.summary}</p>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+    );
+  },
+});
+
 const BenchChildSchema = z.union([
   ClauseDiagnosis.ref,
   RedlineSlider.ref,
   PositionSelector.ref,
+  PaymentTermsBuilder.ref,
+  RestrictionMatrix.ref,
   SafeguardToggle.ref,
   BulkRedlinePlan.ref,
   CounterOfferCard.ref,
@@ -681,6 +1103,8 @@ export const redlineComponents = [
   ClauseDiagnosis,
   RedlineSlider,
   PositionSelector,
+  PaymentTermsBuilder,
+  RestrictionMatrix,
   SafeguardToggle,
   BulkRedlinePlan,
   CounterOfferCard,
